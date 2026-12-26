@@ -1,0 +1,73 @@
+#include "font.h"
+typedef struct {
+    int w, h;
+    const unsigned char *data;
+} Sprite;
+#include "sprites.h"
+
+static unsigned long gray[16];
+static GC gc;
+static Pixmap canvas;
+
+static inline void rect(int x, int y, int w, int h, int color) {
+    if (w <= 0 || h <= 0)
+        return;
+    XSetForeground(d, gc, gray[color]);
+    XFillRectangle(d, canvas, gc, x, y, w, h);
+}
+static inline int sample(Sprite s, int n) { return (s.data[n / 2] >> (n % 2 ? 0 : 4)) & 15; }
+static inline void stamp(Sprite s, int x, int y) {
+    for (int j = 0; j < s.h; j++) {
+        for (int i = 0, k; i < s.w; i = k) {
+            int c = sample(s, j * s.w + i);
+            for (k = i + 1; k < s.w && sample(s, j * s.w + k) == c; k++)
+                ;
+            rect(x + i, y + j, k - i, 1, c);
+        }
+    }
+}
+static inline int label(int x, int y, int end, const char *s, int small, int color) {
+    for (; *s; s++) {
+        unsigned c = (unsigned char)*s;
+        if (c < 32 || c > 126)
+            c = '?';
+        int step = small ? clock_advance[c] : advance[c];
+        if (x + step > end)
+            break;
+        int left = x + (small ? clock_bearing[c] : bearing[c]);
+        for (int j = 0; j < 14; j++) {
+            unsigned row = small ? clock_glyph[c][j] : glyph[c][j];
+            for (int i = 0; row; i++, row = (row << 1) & 65535)
+                if (row & 32768)
+                    rect(left + i, y + j, 1, 1, color);
+        }
+        x += step;
+    }
+    return x;
+}
+static inline void initpaint(void) {
+    gc = XCreateGC(d, root, 0, NULL);
+    for (int i = 0; i < 16; i++) {
+        XColor c = {0};
+        c.red = c.green = c.blue = i * 4369;
+        if (!XAllocColor(d, DefaultColormap(d, DefaultScreen(d)), &c))
+            exit(1);
+        gray[i] = c.pixel;
+    }
+}
+static inline void box(int x, int y, int w, int h, int fill) {
+    rect(x + 2, y, w - 4, h, 0);
+    rect(x, y + 2, w, h - 4, 0);
+    rect(x + 1, y + 1, w - 2, h - 2, 0);
+    rect(x + 2, y + 2, w - 4, h - 4, fill);
+}
+static inline int textwidth(const char *s) {
+    int width = 0;
+    for (; *s; s++)
+        width += clock_advance[(*s >= 32 && *s <= 126) ? (unsigned char)*s : 63];
+    return width;
+}
+static inline void button(int x, int y, int w, const char *s) {
+    box(x, y, w, 18, 15);
+    label(x + (w - textwidth(s)) / 2, y + 3, x + w - 2, s, 1, 0);
+}

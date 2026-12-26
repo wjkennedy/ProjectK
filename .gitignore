@@ -1,0 +1,12 @@
+/ematewm
+/test
+/*.ppm
+/__pycache__/
+/desktop_test
+/k-clock
+/k-terminal
+/k-notes
+/k-files
+/third_party/libvterm/src/*.o
+/k-background
+.DS_Store

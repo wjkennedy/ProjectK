@@ -1,0 +1,236 @@
+#include "icons.h"
+#include "pointer.h"
+
+static const char *pref_names[] = {"Show dock",
+                                   "Dock at top",
+                                   "24-hour clock",
+                                   "Large pointer",
+                                   "Open in floating windows",
+                                   "Focus follows pointer"};
+static char settings_path[4096];
+static int save_failed;
+static Cursor cursor;
+enum { bar_height = 22, dock_height = 54 };
+static Window dock, bar;
+static int worktop(void) {
+    if (reference)
+        return 37;
+    return bar_height + (prefs[DOCK] && prefs[DOCK_TOP] ? dock_height : 0);
+}
+static int bottom(void) {
+    if (reference)
+        return H - 18;
+    return H - (prefs[DOCK] && !prefs[DOCK_TOP] ? dock_height : 0);
+}
+
+static void load_settings(void) {
+    if (reference) {
+        prefs[DOCK] = prefs[FLOAT] = 0;
+        return;
+    }
+    const char *home = getenv("HOME");
+    if (!home || snprintf(settings_path, sizeof settings_path, "%s/.ematewmrc", home) >=
+                     (int)sizeof settings_path) {
+        settings_path[0] = 0;
+        return;
+    }
+    FILE *f = fopen(settings_path, "r");
+    if (!f)
+        return;
+    for (int i = 0; i < OPTIONS; i++) {
+        int v;
+        if (fscanf(f, "%d", &v) != 1)
+            break;
+        prefs[i] = !!v;
+    }
+    fclose(f);
+}
+static void save_settings(void) {
+    if (reference)
+        return;
+    save_failed = 1;
+    if (!settings_path[0])
+        return;
+    char tmp[4120];
+    snprintf(tmp, sizeof tmp, "%s.XXXXXX", settings_path);
+    int fd = mkstemp(tmp);
+    if (fd < 0)
+        return;
+    FILE *f = fdopen(fd, "w");
+    if (!f) {
+        close(fd);
+        unlink(tmp);
+        return;
+    }
+    for (int i = 0; i < OPTIONS; i++)
+        fprintf(f, "%d ", prefs[i]);
+    int bad = ferror(f);
+    if (fclose(f) || bad || rename(tmp, settings_path))
+        unlink(tmp);
+    else
+        save_failed = 0;
+}
+static void set_pointer(void) {
+    Cursor next = pointer_create(d, root, prefs[LARGE]);
+    XDefineCursor(d, root, next);
+    if (cursor)
+        XFreeCursor(d, cursor);
+    cursor = next;
+}
+static void settings_panel(void) {
+    box(0, 0, 284, 206, 9);
+    rect(6, 6, 272, 194, 15);
+    label(15, 13, 265, "Preferences", 0, 0);
+    rect(94, 18, 172, 3, 0);
+    for (int i = 0; i < OPTIONS; i++) {
+        int y = 39 + 22 * i;
+        rect(17, y, 13, 13, 0);
+        rect(19, y + 2, 9, 9, 15);
+        if (prefs[i]) {
+            for (int j = 0; j < 4; j++)
+                rect(20 + j, y + 5 + j, 2, 2, 0);
+            for (int j = 0; j < 8; j++)
+                rect(23 + j, y + 8 - j, 2, 2, 0);
+        }
+        label(39, y, 269, pref_names[i], 0, 0);
+    }
+    button(15, 175, 64, "Defaults");
+    if (save_failed)
+        label(86, 178, 210, "Save failed", 1, 0);
+    else
+        button(90, 175, 112, "Background");
+    button(218, 175, 50, "Done");
+}
+
+static void dock_icon(int x, Sprite s, const char *name) {
+    int y = 3;
+    stamp(s, x - s.w / 2, y + 3 + (30 - s.h) / 2);
+    label(x - textwidth(name) / 2, y + 33, W, name, 1, 0);
+}
+static int task_start(void) { return W >= 560 ? 302 : 202; }
+static int slots(void) {
+    return (W - task_start() - 62) / 90 > 0 ? (W - task_start() - 62) / 90 : 1;
+}
+static int task_width(void) { return (W - task_start() - 62) / slots(); }
+// Keep the active client visible even when the workspace overflows the dock.
+static Client *task_at(int index) {
+    if (index >= slots())
+        return NULL;
+    int i = 0, seen = 0;
+    for (Client *c = clients; c; c = c->next) {
+        if (c->desk != desk)
+            continue;
+        if (c == active)
+            seen = 1;
+        if (i++ == index) {
+            if (index == slots() - 1 && !seen && active)
+                return active;
+            return c;
+        }
+    }
+    return NULL;
+}
+static void draw_dock(void) {
+    int y = 3;
+    rect(0, 0, W, dock_height, 15);
+    rect(0, prefs[DOCK_TOP] ? dock_height - 2 : 0, W, 2, 0);
+    dock_icon(27, icon_terminal, "Terminal");
+    // The folder from the Notes header, at an integer magnification.
+    for (int j = 0; j < 13; j++)
+        for (int x = 0; x < 16; x++)
+            if (sample(actions, j * actions.w + x) == 0)
+                rect(63 + 2 * x, y + 4 + 2 * j, 2, 2, 0);
+    label(79 - textwidth("Files") / 2, y + 33, W, "Files", 1, 0);
+    dock_icon(126, icon_clock, "Clock");
+    dock_icon(173, page, "Notes");
+    if (W >= 560) {
+        dock_icon(224, icon_calc, "Calc");
+        dock_icon(273, icon_apps, "Windows");
+    }
+    dock_icon(W - 32, icon_prefs, "Settings");
+    for (int i = 6; i < 44; i += 3) {
+        rect(task_start() - 3, y + i, 1, 1, 0);
+        rect(W - 62, y + i, 1, 1, 0);
+    }
+
+    int i = 0;
+    for (Client *c = task_at(0); c; c = task_at(i)) {
+        int x = task_start() + i * task_width(), w = task_width() - 3;
+        box(x, y + 12, w, 24, c == active ? 0 : 15);
+        if (c->hidden)
+            rect(x + 6, y + 27, 7, 2, 0);
+        label(x + (c->hidden ? 16 : 6), y + 18, x + w - 4, c->title, 1, c == active ? 15 : 0);
+        i++;
+    }
+    if (!i)
+        label(task_start() + 9, y + 18, W - 65, "No windows", 1, 7);
+}
+
+static void draw_bar(void) {
+    time_t now = time(NULL);
+    struct tm *t = localtime(&now);
+    char stamptext[48];
+    if (prefs[MILITARY])
+        strftime(stamptext, sizeof stamptext, "%a %m/%d  %H:%M", t);
+    else
+        snprintf(stamptext, sizeof stamptext, "%d:%02d %s  %d/%d", (t->tm_hour + 11) % 12 + 1,
+                 t->tm_min, t->tm_hour < 12 ? "AM" : "PM", t->tm_mon + 1, t->tm_mday);
+    rect(0, 0, W, bar_height, 0);
+    rect(7, 3, 29, 16, 15);
+    label(17, 5, 34, "K", 0, 0);
+    label(55, 5, 85, "Edit", 0, 15);
+    label(91, 5, 125, "New", 0, 15);
+    if (W >= 410)
+        label(132, 5, 164, "Keys", 0, 15);
+    for (unsigned long i = 0; i < 4; i++) {
+        int x = W / 2 - 40 + i * 20;
+        char num[] = {(char)('1' + i), 0};
+        if (i == desk)
+            rect(x + 2, 3, 16, 16, 15);
+        label(x + 7, 5, x + 19, num, 1, i == desk ? 0 : 15);
+    }
+    if (!prefs[DOCK])
+        button(W - 84, 2, 78, "Show dock");
+    else
+        label(W - textwidth(stamptext) - 9, 5, W, stamptext, 1, 15);
+}
+// Keep desktop controls independent of root pixmap changes and ordinary client stacking.
+static void panel_surface(Window *id, const char *name, int y, int h, void (*draw)(void)) {
+    if (!*id) {
+        XSetWindowAttributes a = {.override_redirect = True, .event_mask = ButtonPressMask};
+        *id = XCreateWindow(d, root, screens[0].x, screens[0].y + y, W, h, 0, CopyFromParent,
+                            InputOutput, CopyFromParent, CWOverrideRedirect | CWEventMask, &a);
+        XStoreName(d, *id, name);
+        Atom type = XInternAtom(d, "_NET_WM_WINDOW_TYPE_DOCK", False);
+        XChangeProperty(d, *id, XInternAtom(d, "_NET_WM_WINDOW_TYPE", False), XA_ATOM, 32,
+                        PropModeReplace, (unsigned char *)&type, 1);
+    }
+    canvas = XCreatePixmap(d, root, W, h, DefaultDepth(d, DefaultScreen(d)));
+    draw();
+    XSetWindowBackgroundPixmap(d, *id, canvas);
+    XFreePixmap(d, canvas);
+    XMoveResizeWindow(d, *id, screens[0].x, screens[0].y + y, W, h);
+    XClearWindow(d, *id);
+    XMapRaised(d, *id);
+}
+static void repaint(void) {
+    if (reference) {
+        reference_paper(active ? active->title : NULL);
+        return;
+    }
+    if (active && active->full && active->monitor == 0) {
+        if (bar)
+            XUnmapWindow(d, bar);
+        if (dock)
+            XUnmapWindow(d, dock);
+        return;
+    }
+    panel_surface(&bar, "Project K Menu", 0, bar_height, draw_bar);
+    if (prefs[DOCK])
+        panel_surface(&dock, "Project K Dock", prefs[DOCK_TOP] ? bar_height : H - dock_height,
+                      dock_height, draw_dock);
+    else if (dock)
+        XUnmapWindow(d, dock);
+    if (popup)
+        XRaiseWindow(d, popup);
+}
