@@ -1,0 +1,87 @@
+# ProjectK
+
+A stacking Xlib window manager with eMate-inspired controls. The desktop fills the X screen and follows root size changes. Applications open in separate floating windows by default. The root is a plain gray desktop. The menu and dock are separate X11 windows. Maximized clients respect the space they reserve, and fullscreen clients hide them until you exit fullscreen.
+
+![A 1280×800 desktop with all four native applications](session.png)
+
+## Applications
+
+The Xlib applications install alongside the manager in `~/.local/bin`. The existing `ematewm` executable and settings path are retained for compatibility. Press **K** in the top left for Preferences.
+
+| Program | Use |
+| --- | --- |
+| `k-clock` | [Analog and digital clock, alarm, timer and stopwatch](apps/clock.md). Leave Clock open for alerts. |
+| `k-terminal` | Interactive shell on a PTY using [libvterm 0.3.3](third_party/libvterm/README.md). Scroll with the wheel or Shift+Page Up/Down. Drag to select, Ctrl+Shift+C/V to copy and paste. Pasted line breaks become spaces. Rendering is monochrome. |
+| `k-files [directory]` | Double-click to open. Ctrl+L enters a path, Ctrl+N creates a folder, F2 renames, Ctrl+C/V copies a file. Terminal opens a shell in the current folder. Select an image and press Ctrl+B to preview it. |
+| `k-notes [file.enote]` | Draw or type. Right-drag to erase. Ctrl+Z undoes, Ctrl+S saves, Ctrl+Shift+S saves a named copy. Text and ink autosave together in `~/K Notes`. Open from Files or use Ctrl+O. Text uses printable ASCII. |
+| `k-background [image]` | Open the background panel. Also available under Preferences and from Files. |
+
+## Backgrounds
+
+Apply sets the X11 root pixmap. Set default also stores a private grayscale source and settings in `~/.project-k-background` for startup and screen changes. Full size opens a temporary layer behind X windows until clicked or closed. Rootless XQuartz can hide the X root. Use Full size or a nested desktop to see the result without changing the macOS wallpaper.
+
+The photo path carries the entire signed rounding error rightward and resets at every row. Ordered uses an 8×8 Bayer matrix between adjacent grays. Mono uses two levels. The five binary fills select ink at 0, 25, 50, 75 or 100 percent. The two gray indices run from 0 (black) to 15 (white). These are implementations of the supplied algorithms. No exact ROM pattern phase is assumed.
+
+```sh
+./k-background --pattern Gray --fg 11 --bg 12 --apply
+./k-background photo.jpg --mode photo --fit cover --save
+./k-background art.png --mode ordered --size 1280x800 --output art.pgm
+./k-background scan.pgm --mode mono --output mono.pgm
+```
+
+PGM export is headless and refuses to overwrite existing files. Cover, contain, tile and stretch are available. PGM is decoded directly. Other formats use system ImageIO on macOS and the ImageMagick magick command on Linux.
+
+## Run
+
+**Dedicated X11 session** — Run `./session.sh` on an unmanaged X display. The manager owns that screen's root, adopts existing clients and restores them on SIGTERM. It refuses a screen already owned by another manager. On a Linux Xorg machine configured for startx, run `startx "$PWD/session.sh"` from this directory on a free virtual terminal. This starts a new X session. On an existing display, set DISPLAY to that server before starting session.sh.
+
+**Primary XQuartz session** — This Mac now starts Project K from `~/.xinitrc`. Open XQuartz normally. The installed copy lives at `~/.local/bin/ematewm`, outside the protected Documents folder. Run `./install-xquartz.sh` after a rebuild, then quit and reopen XQuartz after saving client work. Check `~/Library/Logs/X11/ematewm.log` for startup errors. A failed launch opens a recovery terminal. Xinerama screen zero hosts the dock, menu and new clients. Drag floating windows to another display to move them there.
+
+The old session launched Workspace while a separate submitted launchd job, `local.workspace.quartzwm`, kept starting quartz-wm on display 4. That job was unloaded. After quitting XQuartz, `./restore-workspace.sh` restores the original startup file on this Mac and leaves the competing job unloaded. When XTEST is absent the keyboard uses XSendEvent. Applications may reject simulated keys.
+
+**Nested preview on macOS** — Run `./demo.sh` to start a full-screen Xephyr desktop. This manages the nested X11 screen and leaves the Mac window manager in place. The launcher prints the nested DISPLAY for starting other X clients. **Alt+Shift+Q** ends the nested session and disconnects its applications. Save work first.
+
+* `./demo.sh --windowed` starts a resizable preview at 1024×768.
+* `./demo.sh --reference` opens the original 480×320 pixel reference.
+* `./demo.sh --new xclock` changes the New command.
+
+Build with C11, make, pkg-config, Xlib, libXinerama and libXtst. Regeneration needs Python 3 and the workspace assets. The demo uses Xephyr, the tests use Xvfb, and automated input tests need XTEST. XQuartz tools under /opt/X11 are supported.
+
+The dock is directly below the menu bar by default. If hidden, click **Show dock** at the top right or press **Alt+D**. Clear **Dock at top** to place it along the bottom. The first four buttons launch Terminal, Files, Clock and Notes. Wide displays also have xcalc and Windows. Click a task to raise or restore it, or click the active one to minimize it. Windows lists all workspaces, including overflow tasks. A dash beside the workspace number means minimized.
+
+**Settings** (Alt+P) controls dock visibility and position, clock, pointer size, initial window mode and pointer focus. If a prior session saved the filled-window preference, turn on **Open in floating windows** or choose **Defaults**. Changes save immediately in `~/.ematewmrc`. Defaults resets all six. Use `./demo.sh --reference` for the original Notes capture with fixed clock and no saved preferences.
+
+![Preferences](settings.png)
+
+| Control | Action |
+| --- | --- |
+| Windows or right-click the desktop | Pick a window |
+| Alt+Tab | Cycle windows on this workspace, including minimized ones |
+| Alt+1 through Alt+4 or numbered tab | Switch workspace. Hold Shift to bring the active window |
+| Alt+W | Open the all-window list |
+| Alt+D / Alt+P | Toggle dock / open preferences |
+| Alt+M / Alt+Space / Alt+F | Minimize / toggle floating / toggle fullscreen |
+| Drag title bar / frame edge | Move / resize a floating window. The square title button fills the work area. Use Alt+Space to restore |
+| Alt+left drag / Alt+right drag | Move / resize, floating the window if necessary |
+| K | Open Preferences |
+| Edit | Send Ctrl-based editing shortcuts. Applications may interpret them differently |
+| Keys | Type into the focused client. Shift and Option apply to one key. Caps toggles. The book opens the window list |
+| New or Alt+Return | Launch a program |
+| X or Alt+F4 | Request WM_DELETE_WINDOW. For legacy clients without it, XKillClient ends their connection and can close multiple windows |
+| Alt+Escape | Dismiss a panel |
+
+## Evidence and verification
+
+Run `make check-display` for direct root ownership, full-screen sizing and a live resolution change with xclock. This requires Xephyr, Xvfb, xclock, xrandr, xprop and xwininfo.
+
+Run `make check`. The test uses a private 24-bit Xvfb screen, a frozen clock via `--reference`, XGetImage and XTEST. It compares all idle pixels with LCD frame 0, checks the keyboard region, types q, checks transient placement and withdrawal, switches between two clients, requests close and checks shutdown. Normal mode follows local time. A second suite uses a temporary HOME and checks settings across restarts, window geometry, title dragging, click delivery, Alt drags, fullscreen, minimization, task buttons and workspace switching.
+
+* The [dock artwork](icons.md) uses five ROM bitmaps. The computer icon has a repaired bezel. The [pointer](pointer.md) uses the ROM drawing-tool arrow with an added outline and tip hotspot. X clients may set their own cursor.
+* The dock, workspaces, settings and [floating decorations](floating.png) extend the original interface. EWMH support includes active window, client list, work area, desktops, fullscreen, hidden state and close requests.
+
+* Frame 0 in ../assets/rom-assets/session.lcd supplies the tab, page, folder, envelope, caret and status controls. extract.py crops those parts. paint.h draws lines and renders the clock, tab label and date or client title independently. The idle PGM is test-only.
+* font.py reads ASCII strikes at offsets 0x35fd39 and 0x35f1f1 of ../assets/emate300.rom (SHA-256 5d374ee71773fec7830f02540ff0be49dc747e458359b5ba81266fb88a872635). It checks eight text runs against frames 0 and 1440. Unsupported title bytes render as question marks.
+* keyboard.gray is the 353×133 crop at (63,168) of frame 149 from ../build/wm-kbd/session.raw. Headless Einstein used a private Freckles flash copy, opened paperRoll at frame 4, pressed (64,310) at frame 70 and released at 74. Run `python3 extract.py ../build/wm-kbd/session.raw` to refresh. The stored crop suffices for builds.
+* REA's Binwalk provider required Linux and produced no firmware findings on this Mac. These observations come from direct ROM reads and LCD captures.
+
+See [desktop](desktop.png), [Terminal](terminal.png) and the separate reference-mode captures of [Notes](idle.png) and the [keyboard](keyboard.png). The window list, editing menu, shortcuts and transient behavior are adaptations. Application interiors belong to X11 clients. This build omits handwriting recognition, Newton applications, alternate keyboard artwork, full ICCCM/EWMH support and physical LCD tint. Pixel equality covers the tested states only.
