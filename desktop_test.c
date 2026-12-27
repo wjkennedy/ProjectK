@@ -153,7 +153,7 @@ static XWindowAttributes settings(int visible) {
         check(XQueryTree(d, root, &r, &parent, &kids, &n), "query popup");
         for (unsigned j = 0; j < n; ++j) {
             if (XGetWindowAttributes(d, kids[j], &a) && a.override_redirect &&
-                a.map_state == IsViewable && a.width == 284 && a.height == 206) {
+                a.map_state == IsViewable && a.width == 284 && a.height == 320) {
                 found = 1;
                 break;
             }

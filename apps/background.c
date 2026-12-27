@@ -2,6 +2,7 @@
 #include <strings.h>
 #include <math.h>
 #include <sys/stat.h>
+#include "../root_background.h"
 
 extern unsigned char *load_image(const char *, int *, int *);
 extern int valid_size(int, int);
@@ -154,10 +155,30 @@ static int apply(void) {
         return 0;
     int w = source ? a.width : 8, h = source ? a.height : 8;
     Pixmap pix = XCreatePixmap(d, root, w, h, a.depth);
+    read_tint();
+    unsigned long color=tint;
+    palette(0xffffff);
     int ok = put_bitmap(pix, 0, 0, w, h);
+    palette(color);
     if (ok) {
-        XSetWindowBackgroundPixmap(d, root, pix);
-        XClearWindow(d, root);
+        // A dedicated connection retains only this pixmap, never UI windows.
+        Display *owner=XOpenDisplay(DisplayString(d));
+        if(!owner) { XFreePixmap(d,pix);return 0; }
+        Pixmap neutral=XCreatePixmap(owner,DefaultRootWindow(owner),w,h,a.depth);
+        GC copy=XCreateGC(owner,neutral,0,NULL);
+        XSync(d,False);
+        XCopyArea(owner,pix,neutral,copy,0,0,w,h,0,0);
+        XFreeGC(owner,copy);
+        XSync(owner,False);
+        Atom prop=XInternAtom(d,"_K_BACKGROUND_GRAY",False), type;
+        int format;unsigned long n,after;unsigned char *old=NULL;
+        if(XGetWindowProperty(d,root,prop,0,1,False,XA_PIXMAP,&type,&format,&n,&after,&old)==Success &&
+           type==XA_PIXMAP && format==32 && n) XFreePixmap(d,*(Pixmap*)old);
+        if(old) XFree(old);
+        XChangeProperty(d,root,prop,XA_PIXMAP,32,PropModeReplace,(unsigned char*)&neutral,1);
+        XSetCloseDownMode(owner,RetainPermanent);
+        XCloseDisplay(owner);
+        tint_root();
     }
     XFreePixmap(d, pix);
     XSync(d, False);

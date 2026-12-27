@@ -245,6 +245,20 @@ def test():
     tap('n',True);text('docs');tap(0xff0d)
     wait_for(lambda: Path('docs').is_dir())
     shot('files')
+    fx,fy=origin('Files')
+    motion(display,0,fx+500,fy+365,0)
+    button(display,3,1,0);button(display,3,0,0);sync(display,0);time.sleep(.15)
+    before=data.read_bytes()
+    click(fx+420,fy+362);named('Assist')
+    ax,ay=origin('Assist')
+    time.sleep(.15)
+    assert data.read_bytes()==before
+    click(ax+458,ay+300)
+    wait_for(lambda:data.read_bytes().startswith(b'files\nSelected path\n'))
+    context=data.read_text()
+    assert str(Path('docs').resolve()) in context and 'Directory' in context
+    tap(0xff1b);wait_for(lambda:'"Assist"' not in tree())
+    print('Files context menu, Assist preview and selected directory metadata passed')
     tap('g');tap('b',True);named('Background')
     shot('background')
     line=next(l for l in tree().splitlines() if '"Background":' in l)
@@ -324,7 +338,8 @@ def test():
     wait_for(lambda:'# Geometryx' in sample.read_text())
     assert sample.read_text().split('<svg ',1)[1]==svg.split('<svg ',1)[1]
     proc.terminate();proc.wait(timeout=3)
-    click(322,48);named('Cards')
+    click(322,48);named('Extras')
+    ex,ey=origin('Extras');click(ex+40,ey+10);named('Cards')
     time.sleep(.15)
     x,y=origin('Cards')
     click(x+249,y+69) # 16 MiB

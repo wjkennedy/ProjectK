@@ -45,15 +45,33 @@ static inline int label(int x, int y, int end, const char *s, int small, int col
     }
     return x;
 }
+static unsigned long tint = 0xffffff;
+static void palette(unsigned long rgb) {
+    tint = rgb;
+    for (int i=0;i<16;i++) {
+        XColor c = {0};
+        c.red = ((rgb >> 16)&255)*257*i/15;
+        c.green = ((rgb >> 8)&255)*257*i/15;
+        c.blue = (rgb&255)*257*i/15;
+        XAllocColor(d,DefaultColormap(d,DefaultScreen(d)),&c);
+        gray[i]=c.pixel;
+    }
+}
+static void read_tint(void) {
+    Atom type; int format; unsigned long n,after; unsigned char *data=NULL;
+    if (XGetWindowProperty(d,root,XInternAtom(d,"_K_BACKLIGHT",False),0,1,False,
+        XA_CARDINAL,&type,&format,&n,&after,&data)==Success && format==32 && n) {
+        unsigned long rgb=*(unsigned long*)data;
+        if (rgb!=tint) palette(rgb);
+    }
+    if(data) XFree(data);
+}
 static inline void initpaint(void) {
     gc = XCreateGC(d, root, 0, NULL);
-    for (int i = 0; i < 16; i++) {
-        XColor c = {0};
-        c.red = c.green = c.blue = i * 4369;
-        if (!XAllocColor(d, DefaultColormap(d, DefaultScreen(d)), &c))
-            exit(1);
-        gray[i] = c.pixel;
-    }
+    // Assist forks a tinted parent, then opens a fresh X connection.
+    // Reset both the cached color and pixels before reading that connection.
+    palette(0xffffff);
+    read_tint();
 }
 static inline void box(int x, int y, int w, int h, int fill) {
     rect(x + 2, y, w - 4, h, 0);

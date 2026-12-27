@@ -20,6 +20,7 @@ static Window root, popup;
 static int W, H, reference, nested;
 #include "monitors.h"
 #include "paint.h"
+#include "root_background.h"
 
 typedef struct Client {
     Window win, frame;
@@ -35,8 +36,9 @@ static unsigned long desk;
 static Atom protocols, del, take, state, netname, netactive, netlist;
 static volatile sig_atomic_t done;
 static const char *launcher = "k-terminal";
-enum { NONE, LIST, KEYS, EDIT, SETTINGS };
+enum { NONE, LIST, KEYS, EDIT, SETTINGS, KMENU, EXTRAS, ADD };
 static int panel, shifted, caps, option, offset;
+static int restart_wm, key_drag, key_dx, key_dy, key_x, key_y, key_w, key_h;
 static int starting = 1, conflict;
 
 static void stop(int sig) {
@@ -115,6 +117,7 @@ static void dismiss(void) {
     popup = None;
     panel = NONE;
     shifted = option = caps = 0;
+    key_drag = 0;
 }
 
 static void focus(Client *c);
@@ -294,14 +297,20 @@ static int count(void) {
         n++;
     return n;
 }
+static const char *kmenu[] = {"Settings", "Keys", "Extras", "Add to dock...", "Restart K", "Exit K"};
+static const char *extras[] = {"Cards", "Calculator", "Windows"};
+static const char *additems[] = {"Terminal", "Files", "Clock", "Notes", "Calculator", "Cards"};
+static const char *addprograms[] = {"k-terminal", "k-files", "k-clock", "k-notes", "xcalc", "k-cards"};
 static const char *edits[] = {"Undo", "Cut", "Copy", "Paste", "Select All"};
 static void show(int kind, int start) {
     dismiss();
     panel = kind;
     int w = 210, h = 5 * 17 + 4, x = 44, y;
+    if (kind == KMENU || kind == ADD) h = 106;
+    if (kind == EXTRAS) h = 55;
     if (kind == SETTINGS) {
         w = 284;
-        h = 206;
+        h = 320;
     }
     if (kind == KEYS) {
         w = keyboard.w;
@@ -321,6 +330,7 @@ static void show(int kind, int start) {
         x = (W - w) / 2;
     y = kind == LIST ? 15 : H - 19 - h;
     if (!reference) {
+        if (kind == KMENU || kind == ADD || kind == EXTRAS) { x=4; y=bar_height; }
         if (kind == EDIT) {
             x = 48;
             y = bar_height;
@@ -361,16 +371,23 @@ static void show(int kind, int start) {
                 label(26, top + 2, w - 6, c->title, 0, c == active ? 15 : 0);
             }
             label(7, h - 17, w - 6, count() > (h - 21) / 17 ? "More..." : "+ New", 0, 0);
+        } else if (kind == KMENU || kind == EXTRAS || kind == ADD) {
+            const char **items = kind == KMENU ? kmenu : kind == EXTRAS ? extras : additems;
+            for (int i = 0; i < (kind == EXTRAS ? 3 : 6); i++) {
+                if(kind==ADD && (dock_extra & (1<<i))) label(7,4+i*17,22,"+",0,0);
+                label(kind==ADD?23:7, 4 + i * 17, w - 6, items[i], 0, 0);
+            }
         } else
             for (int i = 0; i < 5; i++)
                 label(7, 4 + i * 17, w - 6, edits[i], 0, 0);
     }
     XSetWindowAttributes attr = {
-        .override_redirect = True, .background_pixmap = canvas, .event_mask = ButtonPressMask};
+        .override_redirect = True, .background_pixmap = canvas, .event_mask = ButtonPressMask | ButtonReleaseMask | PointerMotionMask};
     popup = XCreateWindow(d, root, screens[0].x + x, screens[0].y + y, w, h, 0, CopyFromParent,
                           InputOutput, CopyFromParent,
                           CWOverrideRedirect | CWBackPixmap | CWEventMask, &attr);
     XFreePixmap(d, canvas);
+    XStoreName(d,popup,kind==KMENU?"K Menu":kind==EXTRAS?"Extras":kind==ADD?"Dock items":kind==SETTINGS?"Settings":kind==KEYS?"Keys":"K panel");
     XMapRaised(d, popup);
 }
 static int have_xtest;
@@ -459,7 +476,49 @@ static void click(XButtonEvent e) {
     int x = e.x, y = e.y;
     if (e.window == popup) {
         int i = (y - 2) / 17;
+        if (panel == KMENU) {
+            if (i == 0) show(SETTINGS, 0);
+            if (i == 1) show(KEYS, 0);
+            if (i == 2) show(EXTRAS, 0);
+            if (i == 3) show(ADD, 0);
+            if (i == 4 || i == 5) { restart_wm = i == 4; done = 1; }
+            return;
+        }
+        if (panel == EXTRAS) {
+            dismiss();
+            if (i == 0) run_app("k-cards");
+            if (i == 1) run_app("xcalc");
+            if (i == 2) show(LIST, 0);
+            return;
+        }
+        if (panel == ADD && i >= 0 && i < 6) {
+            dock_extra ^= 1 << i;
+            save_settings();
+            dismiss();
+            repaint();
+            return;
+        }
         if (panel == SETTINGS) {
+            if ((y>=224 && y<243) || (y>=266 && y<280) || (y>=300 && y<312 && x>=15 && x<263)) {
+                unsigned long colors[]={0xffd0d0,0xffdca0,0xffffa0,0xd0ff90,0xa0ffb0,0x80ffe0,
+                                        0x80ffff,0xa0d0ff,0xb0b0ff,0xe0a0ff,0xffa0e0,0xffffff};
+                unsigned long rgb=tint;
+                if(y<243) rgb=x<80?0xffffff:x<145?0xb9d59a:0x70ffe0;
+                else if(y<280 && x>=15 && x<267) rgb=colors[(x-15)/21];
+                else if(y>=300) {
+                    int ch=(x-15)/84, pos=(x-15)%84;
+                    if(pos>79) pos=79;
+                    int shift=16-ch*8;
+                    rgb=(rgb & ~(255UL<<shift)) | ((unsigned long)(pos*255/79)<<shift);
+                }
+                palette(rgb);
+                XChangeProperty(d,root,XInternAtom(d,"_K_BACKLIGHT",False),XA_CARDINAL,32,PropModeReplace,(unsigned char*)&rgb,1);
+                for(Client *c=clients;c;c=c->next) {
+                    XEvent ev={0};ev.xexpose.type=Expose;ev.xexpose.window=c->win;
+                    XSendEvent(d,c->win,False,ExposureMask,&ev);
+                }
+                tint_root();save_settings();repaint();show(SETTINGS,0);return;
+            }
             if (y >= 175 && y < 194 && x >= 90 && x < 202 && !save_failed) {
                 dismiss();
                 run_app("k-background");
@@ -480,6 +539,26 @@ static void click(XButtonEvent e) {
             return;
         }
         if (panel == KEYS) {
+            if (y < 8) {
+                key_drag = 1;
+                key_dx = x; key_dy = y;
+                return;
+            }
+            key_x = x; key_y = y; key_w = key_h = 1;
+            int row = y < 32 ? 0 : y < 55 ? 1 : y < 78 ? 2 : y < 101 ? 3 : 4;
+            int starts[] = {20,32,44,56,104};
+            int top[] = {8,32,55,78,101};
+            int left = starts[row];
+            key_x = x < left ? 7 : left + (x-left)/24*24;
+            key_y = top[row]; key_w = x < left ? left-7 : 24; key_h = 22;
+            if (row == 4 && x >= 104 && x < 260) { key_x=104; key_w=156; }
+            if(row==0 && x>=308) { key_x=308;key_w=37; }
+            if(row==2 && x>=308) { key_x=308;key_w=37; }
+            if(row==3 && x>=296) { key_x=296;key_w=49; }
+            XSetForeground(d,gc,gray[0]^gray[15]);
+            XSetFunction(d,gc,GXxor);
+            XFillRectangle(d,popup,gc,key_x,key_y,key_w,key_h);
+            XSetFunction(d,gc,GXcopy);
             keyboard_click(x, y);
             return;
         }
@@ -514,7 +593,7 @@ static void click(XButtonEvent e) {
         if (x >= W / 2 - 40 && x < W / 2 + 40)
             workspace((x - W / 2 + 40) / 20, e.state & ShiftMask ? active : NULL);
         else if (x < 50)
-            show(SETTINGS, 0);
+            show(KMENU, 0);
         else if (x < 86)
             show(EDIT, 0);
         else if (x < 126)
@@ -530,7 +609,7 @@ static void click(XButtonEvent e) {
     }
     if (!reference && e.window == dock) {
         if (e.button == Button3)
-            show(LIST, 0);
+            show(KMENU, 0);
         else if (x < 54)
             run_app("k-terminal");
         else if (x < 103)
@@ -543,8 +622,13 @@ static void click(XButtonEvent e) {
             run_app("xcalc");
         else if (W >= 560 && x < 302)
             show(LIST, 0);
-        else if (x < task_start())
-            run_app("k-cards");
+        else if (x < extra_start()) show(EXTRAS, 0);
+        else if (x < task_start()) {
+            int slot=(x-extra_start())/50;
+            for(int id=0;id<6;id++) if(dock_extra & (1<<id)) {
+                if(!slot--) { run_app(addprograms[id]);break; }
+            }
+        }
         else if (x >= W - 62)
             show(SETTINGS, 0);
         else {
@@ -560,8 +644,13 @@ static void click(XButtonEvent e) {
     if (e.window != root)
         return;
     if (!reference) {
-        if (e.button == Button3)
-            show(LIST, 0);
+        if (e.button == Button3) {
+            show(KMENU, 0);
+            int px=e.x_root, py=e.y_root;
+            if(px>screens[0].x+W-210) px=screens[0].x+W-210;
+            if(py>screens[0].y+H-106) py=screens[0].y+H-106;
+            XMoveWindow(d,popup,px,py);
+        }
         return;
     }
     if (e.button == Button3 || (y < 15 && x > W - 110) || (y < 37 && (x < 18 || x > W - 40)))
@@ -655,9 +744,15 @@ static void handle(XEvent e) {
             focus(c);
         break;
     case ButtonRelease:
+        key_drag = 0;
+        if (panel == KEYS && popup) XClearWindow(d,popup);
         dragging = None;
         break;
     case MotionNotify:
+        if (key_drag && panel == KEYS) {
+            XMoveWindow(d,popup,e.xmotion.x_root-key_dx,e.xmotion.y_root-key_dy);
+            break;
+        }
         motion(e.xmotion);
         break;
     case ButtonPress:
@@ -778,6 +873,8 @@ int main(int argc, char **argv) {
         XClearWindow(d, root);
     }
     load_settings();
+    if(!reference) tint_root();
+    XChangeProperty(d,root,XInternAtom(d,"_K_BACKLIGHT",False),XA_CARDINAL,32,PropModeReplace,(unsigned char*)&tint,1);
     set_pointer();
     init_ewmh();
     restore_wallpaper();
@@ -848,5 +945,6 @@ int main(int argc, char **argv) {
     XSetWindowBackgroundPixmap(d, root, None);
     XClearWindow(d, root);
     XCloseDisplay(d);
+    if (restart_wm) execvp(argv[0],argv);
     return 0;
 }

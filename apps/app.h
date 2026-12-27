@@ -64,7 +64,7 @@ static inline int app_event(XEvent *e) {
            e->xclient.message_type == XInternAtom(d, "WM_PROTOCOLS", False) &&
            (Atom)e->xclient.data.l[0] == wm_delete;
 }
-static inline void app_begin(void) { rect(0, 0, W, H, 15); }
+static inline void app_begin(void) { read_tint(); rect(0, 0, W, H, 15); }
 static inline void app_present(void) {
     XCopyArea(d, canvas, win, gc, 0, 0, W, H, 0, 0);
     XFlush(d);

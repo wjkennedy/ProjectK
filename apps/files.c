@@ -31,6 +31,7 @@ enum Action {
     COPY,
     PASTE,
     LOCATION,
+    ASSIST,
     NO_ACTION
 };
 typedef struct {
@@ -288,12 +289,23 @@ static void commit(void) {
         hidden = 1;
     visit(folder, field);
 }
+static int quitting, context_open, context_x, context_y;
+static const char *context_items[]={"Open","Copy","Rename","Paste","New folder","Assist"};
+static const enum Action context_actions[]={OPEN,COPY,RENAME,PASTE,CREATE,ASSIST};
+static int64_t now_ms(void) {
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC,&t);
+    return (int64_t)t.tv_sec*1000+t.tv_nsec/1000000;
+}
+#define tell(s) say("%s",s)
+#include "assist.h"
+#undef tell
 static void action(enum Action op) {
     Entry *e = choice();
     char path[PATH_MAX];
     status[0] = 0;
     last_click = 0;
-    if (op == OPEN || op == BACKGROUND || op == RENAME || op == COPY) {
+    if (op == OPEN || op == BACKGROUND || op == RENAME || op == COPY || op == ASSIST) {
         if (!e) {
             say("Select an item first");
             return;
@@ -302,6 +314,15 @@ static void action(enum Action op) {
             return;
     }
     switch (op) {
+    case ASSIST: {
+        char text[PATH_MAX+256];
+        snprintf(text,sizeof text,"Selected path\n%s\n\nType\n%s\n\nSize\n%lld bytes\n",path,
+                 e->link?"Symbolic link":e->folder?"Directory":e->regular?"File":"Special",
+                 (long long)e->bytes);
+        assist_source = "files";
+        assist(text);
+        break;
+    }
     case UP:
         if (join(path, folder, "..")) {
             char old[PATH_MAX];
@@ -537,6 +558,10 @@ static void paint(void) {
         button(W - 86, H - 22, 32, "OK");
         button(W - 51, H - 22, 48, "Cancel");
     }
+    if(context_open) {
+        box(context_x,context_y,140,126,15);
+        for(int i=0;i<6;i++) label(context_x+8,context_y+6+i*20,context_x+135,context_items[i],0,0);
+    }
     app_present();
 }
 static void scroll_to(int y) {
@@ -546,6 +571,26 @@ static void scroll_to(int y) {
 }
 static void mouse(XButtonEvent b) {
     int x = b.x, y = b.y;
+    if(context_open) {
+        context_open=0;
+        if(b.button==Button1 && x>=context_x && x<context_x+140 &&
+           y>=context_y+3 && y<context_y+123) action(context_actions[(y-context_y-3)/20]);
+        return;
+    }
+    if(b.button==Button3 && prompt==NO_ACTION) {
+        if(y>=LIST_Y && y<H-44) {
+            int row=first+(y-LIST_Y)/ROW;
+            if(row<count) select_row(row);
+        }
+        if(choice()) {
+            context_x=x<W-140?x:W-140;
+            context_y=y<H-126?y:H-126;
+            if(context_x<0) context_x=0;
+            if(context_y<0) context_y=0;
+            context_open=1;
+        }
+        return;
+    }
     if (prompt != NO_ACTION) {
         if (y >= H - 23 && x >= W - 51)
             prompt = NO_ACTION;
@@ -777,6 +822,7 @@ int main(int argc, char **argv) {
         case ConfigureNotify:
             break;
         case KeyPress:
+            context_open=0;
             key_input(&e.xkey);
             break;
         case ButtonPress:

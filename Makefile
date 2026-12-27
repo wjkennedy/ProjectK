@@ -5,7 +5,7 @@ LDLIBS += $(shell PKG_CONFIG_PATH="$(PKG_CONFIG_PATH)" pkg-config --libs x11 xts
 APPS = k-cards k-background k-clock k-terminal k-files k-notes
 all: ematewm $(APPS)
 .PHONY: all
-ematewm: ematewm.c launch.h draw.h paint.h monitors.h desktop.h icons.h pointer.h windows.h font.h sprites.h
+ematewm: root_background.h ematewm.c launch.h draw.h paint.h monitors.h desktop.h icons.h pointer.h windows.h font.h sprites.h
 	$(CC) $(CPPFLAGS) $(CFLAGS) -o $@ ematewm.c $(LDLIBS)
 desktop_test: desktop_test.c
 test: test.c
@@ -30,7 +30,7 @@ APPFLAGS = -D_DARWIN_C_SOURCE -D_DEFAULT_SOURCE -D_POSIX_C_SOURCE=200809L
 APPDEPS = apps/app.h draw.h font.h icons.h sprites.h launch.h
 k-notes: apps/notes.c apps/assist.h apps/note_selection.h apps/scrub.h apps/enote.h apps/note_shapes.h recognition/ink.h recognition/shape.h recognition/ink.c recognition/shape.c $(APPDEPS)
 	$(CC) $(CPPFLAGS) $(APPFLAGS) $(CFLAGS) -o $@ apps/notes.c recognition/ink.c recognition/shape.c $(LDLIBS) -lm
-k-files: apps/package_drag.h apps/xdnd.h
+k-files: apps/assist.h apps/package_drag.h apps/xdnd.h
 k-cards: apps/card_drop.h apps/xdnd.h apps/card_image.h apps/card_install.h
 k-clock k-files k-cards: k-%: apps/%.c $(APPDEPS)
 	$(CC) $(CPPFLAGS) $(APPFLAGS) $(CFLAGS) -o $@ $< $(LDLIBS) -lm
@@ -45,7 +45,7 @@ k-terminal: apps/terminal.c apps/minico.h $(APPDEPS) $(VT_OBJS)
 ifeq ($(shell uname),Darwin)
 IMAGE_LIBS = -framework CoreFoundation -framework CoreGraphics -framework ImageIO
 endif
-k-background: apps/background.c apps/raster.c $(APPDEPS)
+k-background: apps/background.c root_background.h apps/raster.c $(APPDEPS)
 	$(CC) $(CPPFLAGS) $(APPFLAGS) $(CFLAGS) -o $@ apps/background.c apps/raster.c $(LDLIBS) $(IMAGE_LIBS) -lm
 
 # Local research fixtures are separate from the desktop build.

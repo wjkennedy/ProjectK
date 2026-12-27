@@ -9,6 +9,7 @@ static const char *pref_names[] = {"Show dock",
                                    "Focus follows pointer"};
 static char settings_path[4096];
 static int save_failed;
+static int dock_extra;
 static Cursor cursor;
 enum { bar_height = 22, dock_height = 54 };
 static Window dock, bar;
@@ -43,6 +44,9 @@ static void load_settings(void) {
             break;
         prefs[i] = !!v;
     }
+    if (fscanf(f, "%d", &dock_extra) != 1 || dock_extra < 0 || dock_extra > 63) dock_extra = 0;
+    unsigned long rgb;
+    if (fscanf(f,"%lx",&rgb)==1 && rgb<=0xffffff) palette(rgb);
     fclose(f);
 }
 static void save_settings(void) {
@@ -64,6 +68,8 @@ static void save_settings(void) {
     }
     for (int i = 0; i < OPTIONS; i++)
         fprintf(f, "%d ", prefs[i]);
+    fprintf(f, "%d ", dock_extra);
+    fprintf(f,"%lx ",tint);
     int bad = ferror(f);
     if (fclose(f) || bad || rename(tmp, settings_path))
         unlink(tmp);
@@ -78,8 +84,8 @@ static void set_pointer(void) {
     cursor = next;
 }
 static void settings_panel(void) {
-    box(0, 0, 284, 206, 9);
-    rect(6, 6, 272, 194, 15);
+    box(0, 0, 284, 320, 9);
+    rect(6, 6, 272, 308, 15);
     label(15, 13, 265, "Preferences", 0, 0);
     rect(94, 18, 172, 3, 0);
     for (int i = 0; i < OPTIONS; i++) {
@@ -94,6 +100,29 @@ static void settings_panel(void) {
         }
         label(39, y, 269, pref_names[i], 0, 0);
     }
+    label(15,204,270,"Backlight",0,0);
+    button(15,224,60,"White");
+    button(80,224,60,"Green");
+    button(145,224,65,"Indiglo");
+    label(15,250,270,"Choose a tint",1,0);
+    for(int i=0;i<12;i++) {
+        unsigned long colors[]={0xffd0d0,0xffdca0,0xffffa0,0xd0ff90,0xa0ffb0,0x80ffe0,
+                                0x80ffff,0xa0d0ff,0xb0b0ff,0xe0a0ff,0xffa0e0,0xffffff};
+        XColor c={.red=((colors[i]>>16)&255)*257,.green=((colors[i]>>8)&255)*257,.blue=(colors[i]&255)*257};
+        XAllocColor(d,DefaultColormap(d,DefaultScreen(d)),&c);
+        XSetForeground(d,gc,c.pixel);XFillRectangle(d,canvas,gc,15+i*21,266,18,14);
+    }
+    for(int channel=0;channel<3;channel++) {
+        int left=15+channel*84, shift=16-channel*8;
+        label(left,287,left+82,(const char*[]){"Red","Green","Blue"}[channel],1,0);
+        for(int j=0;j<80;j++) {
+            unsigned long rgb=(tint & ~(255UL<<shift)) | ((unsigned long)(j*255/79)<<shift);
+            XColor c={.red=((rgb>>16)&255)*257,.green=((rgb>>8)&255)*257,.blue=(rgb&255)*257};
+            XAllocColor(d,DefaultColormap(d,DefaultScreen(d)),&c);
+            XSetForeground(d,gc,c.pixel);XFillRectangle(d,canvas,gc,left+j,300,1,12);
+        }
+        rect(left+((tint>>shift)&255)*79/255,300,1,12,0);
+    }
     button(15, 175, 64, "Defaults");
     if (save_failed)
         label(86, 178, 210, "Save failed", 1, 0);
@@ -107,7 +136,14 @@ static void dock_icon(int x, Sprite s, const char *name) {
     stamp(s, x - s.w / 2, y + 3 + (30 - s.h) / 2);
     label(x - textwidth(name) / 2, y + 33, W, name, 1, 0);
 }
-static int task_start(void) { return W >= 640 ? 352 : W >= 560 ? 302 : 202; }
+static int extra_start(void) { return W >= 640 ? 352 : W >= 560 ? 302 : 202; }
+static int extra_count(void) {
+    int n=0;
+    for(int i=0;i<6;i++) if(dock_extra & (1<<i)) n++;
+    int capacity=(W-extra_start()-152)/50;
+    return n < capacity ? n : capacity>0 ? capacity : 0;
+}
+static int task_start(void) { return extra_start()+50*extra_count(); }
 static int slots(void) {
     return (W - task_start() - 62) / 90 > 0 ? (W - task_start() - 62) / 90 : 1;
 }
@@ -152,13 +188,13 @@ static void draw_dock(void) {
         dock_icon(273, icon_apps, "Windows");
     }
     if (W >= 640) {
-        box(307, y+4, 30, 25, 15);
-        rect(310,y+6,24,5,0);
-        for(int pin=311;pin<334;pin+=3) rect(pin,y+7,1,3,15);
-        rect(312,y+15,20,2,0);
-        rect(312,y+20,12,1,0);
-        rect(312,y+23,9,1,0);
-        label(322-textwidth("Cards")/2,y+33,W,"Cards",1,0);
+        dock_icon(322, icon_apps, "Extras");
+    }
+    int added=0;
+    for(int id=0;id<6 && added<extra_count();id++) if(dock_extra & (1<<id)) {
+        const char *names[]={"Terminal","Files","Clock","Notes","Calc","Cards"};
+        Sprite art=id==0?icon_terminal:id==2?icon_clock:id==4?icon_calc:id==5?icon_apps:page;
+        dock_icon(extra_start()+25+50*added++,art,names[id]);
     }
     dock_icon(W - 32, icon_prefs, "Settings");
     for (int i = 6; i < 44; i += 3) {

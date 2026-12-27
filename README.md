@@ -12,7 +12,7 @@ The Xlib applications install alongside the manager in `~/.local/bin`. The exist
 | --- | --- |
 | `k-clock` | [Analog and digital clock, alarm, timer and stopwatch](apps/clock.md). Leave Clock open for alerts. |
 | `k-terminal` | Interactive shell on a PTY using [libvterm 0.3.3](third_party/libvterm/README.md). Scroll with the wheel or Shift+Page Up/Down. Drag to select, Ctrl+Shift+C/V to copy and paste. Pasted line breaks become spaces. Click **Minico** to cycle bitmap sizes when the [local font](#minico) is installed. |
-| `k-files [directory]` | Double-click to open. Ctrl+L enters a path, Ctrl+N creates a folder, F2 renames, Ctrl+C/V copies a file. Terminal opens a shell in the current folder. Select an image and press Ctrl+B to preview it. |
+| `k-files [directory]` | Double-click to open. Ctrl+L enters a path, Ctrl+N creates a folder, F2 renames, Ctrl+C/V copies a file. Right-click an item for Open, Copy, Rename, Paste, New folder, and Assist. Terminal opens a shell in the current folder. Select an image and press Ctrl+B to preview it. |
 | `k-notes [file.enote]` | Choose Shapes (Ctrl+G) for fitted SVG. [Markdown notes, scribble erase and Assist](apps/notes.md). Right-drag for precise erasing. Ctrl+Z undoes, Ctrl+S saves, Ctrl+Shift+S saves a named copy. Text and ink autosave together in `~/K Notes` after 400 ms of idle time or at a stroke boundary after two seconds of continuous writing. Leaving the window or closing it also saves changes. Open from Files or use Ctrl+O. Text uses printable ASCII. |
 | `k-cards [image.ata]` | [Create, inspect and repack Newton ATA card images](apps/cards.md). Double-click an .ata image in Files, select a store, then drop trusted Newton packages onto Cards. |
 | `k-background [image]` | Open the background panel. Also available under Preferences and from Files. |
@@ -96,3 +96,16 @@ See [desktop](desktop.png), [Terminal](terminal.png) and the separate reference-
 ## Pen input research
 
 [Recognition evidence, replay tests and proposed K-wide input path](recognition/README.md)
+
+The K button and desktop right-click open the same menu, including Extras,
+Restart K and Exit K. Cards is in Extras. **Add to dock** toggles extra native
+application launchers, with as many shown as the display can accommodate.
+These choices persist between sessions.
+
+Drag Keys by the white handle across its top edge. Keys invert while pressed.
+Settings offers White, Green and Indiglo backlights, preset swatches, and RGB
+controls for a custom tint. The palette affects native K window and application
+drawing and the root desktop, including applied dithered bitmaps. Changing
+the backlight recolors the original grayscale raster without changing the image
+or saved background settings. Third-party applications retain their own colors. Reopen existing native applications after installing an update to
+enable their live palette support.
