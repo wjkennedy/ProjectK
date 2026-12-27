@@ -1,12 +1,13 @@
 // A document is positioned text plus an ordered ink layer. Erasure is a
 // reversible white stroke. The paper rules and text remain independent.
 #include "app.h"
+#include "../recognition/shape.h"
 #include <sys/stat.h>
 #include <signal.h>
 #include <X11/cursorfont.h>
 
 enum { ROWS = 512, COLS = 512, POINTS = 200000, HISTORY = 128, PITCH = 28, BASE = 63 };
-enum { PEN, TEXT, ERASE, UNDO, NEW, OPEN, SAVE, COPY };
+enum { PEN, TEXT, ERASE, SHAPES, UNDO, NEW, OPEN, SAVE, COPY, ASSIST };
 typedef struct {
     int x;
     char text[COLS];
@@ -18,18 +19,23 @@ typedef struct {
 typedef struct {
     int first, n, row, col;
     Line line;
+    int removed;
 } Change;
 static Line lines[ROWS];
 static Point pts[POINTS];
+static int removed[POINTS], nremoved;
 static Change history[HISTORY];
+static int recent_count;
+static uint32_t pen_down;
 static int npts, changes, row, col, scroll, pan, tool, stroke, dirty, inktool;
 static char folder[PATH_MAX], path[PATH_MAX], name[136], status[128];
 static int naming;
 static struct stat known;
 static volatile sig_atomic_t quitting;
-static Cursor cursors[3];
-static const char *tools[] = {"Pen", "Text", "Erase", "Undo", "+ New", "Open", "Save", "Copy"};
-static const int widths[] = {36, 37, 44, 41, 47, 42, 39, 40};
+static Cursor cursors[4];
+static const char *tools[] = {"Pen",   "Text", "Erase", "Shapes", "Undo",
+                              "+ New", "Open", "Save",  "Copy",   "Assist"};
+static const int widths[] = {36, 37, 44, 55, 41, 47, 42, 39, 40, 52};
 
 static int bound(int n, int min, int max) { return n < min ? min : n > max ? max : n; }
 static int length(int r) { return (int)strlen(lines[r].text); }
@@ -41,6 +47,8 @@ static int xpos(int r, int c) {
     return x;
 }
 static void tell(const char *s) { snprintf(status, sizeof status, "%s", s); }
+#include "note_selection.h"
+#include "enote.h"
 static void title(void) {
     char text[PATH_MAX + 32];
     snprintf(text, sizeof text, "Notes - %s", *path ? strrchr(path, '/') + 1 : "Untitled");
@@ -95,12 +103,7 @@ static int save(int copy) {
         unlink(tmp);
         goto fail;
     }
-    fputs("ENOTE 1\n", f);
-    for (int i = 0; i < ROWS; i++)
-        if (length(i))
-            fprintf(f, "T %d %d %s\n", i, lines[i].x, lines[i].text);
-    for (int i = 0; i < npts; i++)
-        fprintf(f, "%c %d %d\n", pts[i].kind, pts[i].x, pts[i].y);
+    write_note(f);
     int bad = ferror(f) || fflush(f) || fsync(fd) || fstat(fd, &st);
     if (fclose(f) || bad) {
         unlink(tmp);
@@ -142,13 +145,19 @@ static int load(const char *file) {
     if (!realpath(file, path))
         return 0;
     struct stat st;
-    if (stat(path, &st) || !S_ISREG(st.st_mode) || st.st_size > 5 * 1024 * 1024)
+    if (stat(path, &st) || !S_ISREG(st.st_mode) || st.st_size > 16 * 1024 * 1024)
         return 0;
     FILE *f = fopen(path, "r");
     if (!f)
         return 0;
     char buf[1024];
-    int ok = !fstat(fileno(f), &known) && fgets(buf, sizeof buf, f) && !strcmp(buf, "ENOTE 1\n");
+    int ok = !fstat(fileno(f), &known) && fgets(buf, sizeof buf, f);
+    if (ok && !strcmp(buf, NOTE_HEADER)) {
+        ok = read_note(f);
+        fclose(f);
+        return ok;
+    }
+    ok = ok && !strcmp(buf, "ENOTE 1\n");
     while (ok && fgets(buf, sizeof buf, f)) {
         int a, b, pos = 0;
         // Bounded fields, printable text, no partial records.
@@ -186,8 +195,12 @@ static int load(const char *file) {
 }
 static void reset(void) {
     memset(lines, 0, sizeof lines);
+    memset(geometry, 0, sizeof geometry);
     for (int i = 0; i < ROWS; i++)
         lines[i].x = 8;
+    anchor = -1;
+    recent_count = 0;
+    selecting = nremoved = 0;
     npts = row = col = scroll = pan = changes = stroke = dirty = 0;
     *path = *status = 0;
 }
@@ -211,7 +224,7 @@ static void record(int first) {
         memmove(history, history + 1, (HISTORY - 1) * sizeof(Change));
         changes--;
     }
-    history[changes++] = (Change){first, npts, row, col, lines[row]};
+    history[changes++] = (Change){first, npts, row, col, lines[row], nremoved};
     edited();
 }
 static void reveal(void) {
@@ -226,25 +239,39 @@ static void reveal(void) {
         pan = bound(x - 8, 0, 24000);
 }
 static void undo(void) {
+    recent_count = 0;
     if (!changes)
         return;
     Change *u = &history[--changes];
     row = u->row;
     col = u->col;
     if (u->first >= 0) {
-        lines[row] = u->line;
+        lines[u->first] = u->line;
         reveal();
     }
+    while (nremoved > u->removed)
+        pts[removed[--nremoved]].kind = 'P';
     npts = u->n;
     edited();
 }
 static void select_tool(int t) {
+    recent_count = 0;
     tool = t;
     XDefineCursor(d, win, cursors[tool]);
 }
+#include "note_shapes.h"
+#include "scrub.h"
+#include "assist.h"
+static int assist_x(void) { return W - widths[ASSIST] - 3; }
 static void action(int id) {
+    selecting = 0;
+    if (id == ASSIST) {
+        assist(selected_text());
+        return;
+    }
+    anchor = -1;
     stroke = 0;
-    if (id <= ERASE)
+    if (id <= SHAPES)
         select_tool(id);
     if (id == UNDO)
         undo();
@@ -272,10 +299,23 @@ static void draw_ink(void) {
     int n = 0, eraser = 0;
     for (int i = 0; i < npts; i++) {
         Point p = pts[i];
+        if (p.kind == 'D') {
+            while (i + 1 < npts && pts[i + 1].kind == 'M')
+                i++;
+            continue;
+        }
         if (p.kind != 'M') {
             eraser = p.kind == 'E';
             XSetLineAttributes(d, gc, eraser ? 14 : 2, LineSolid, CapRound, JoinRound);
             XSetForeground(d, gc, gray[eraser ? 15 : 0]);
+            if (geometry[i]) {
+                int end = i + 1;
+                while (end < npts && pts[end].kind == 'M')
+                    end++;
+                draw_shape(i, end);
+                i = end - 1;
+                continue;
+            }
         }
         points[n++] = (XPoint){p.x - pan, p.y - scroll * PITCH};
         int end = i + 1 == npts || pts[i + 1].kind != 'M';
@@ -331,6 +371,12 @@ static void render(void) {
         int y = ypos(i);
         for (int x = 2; x < W; x += 4)
             rect(x, y, 1, 1, 0);
+        if (anchor >= 0) {
+            int start, end;
+            selection_span(i, &start, &end);
+            if (end > start)
+                rect(xpos(i, start) - pan, y - 15, xpos(i, end) - xpos(i, start), 15, 11);
+        }
         label(lines[i].x - pan, y - 14, W, lines[i].text, 0, 0);
     }
     if (tool == TEXT)
@@ -346,11 +392,12 @@ static void render(void) {
     draw_status();
     rect(0, H - 14, W, 2, 0);
     int x = 3;
-    for (int i = 0; i < 8; i++) {
-        if (x + widths[i] <= W)
+    for (int i = 0; i < ASSIST; i++) {
+        if (x + widths[i] <= assist_x() - 2)
             app_button(x, H - 19, widths[i], tools[i], tool == i);
         x += widths[i] + 2;
     }
+    app_button(assist_x(), H - 19, widths[ASSIST], tools[ASSIST], 0);
     if (naming) {
         int l = (W - 268) / 2, t = (H - 95) / 2;
         box(l, t, 268, 95, 15);
@@ -387,8 +434,10 @@ static void ink(int x, int y, int first) {
     y = bound(y + scroll * PITCH, 0, ROWS * PITCH - 1);
     if (!first && pts[npts - 1].x == x && pts[npts - 1].y == y)
         return;
-    if (first)
+    if (first) {
+        geometry[npts] = K_RAW;
         record(-1);
+    }
     pts[npts++] = (Point){x, y, first ? (inktool == ERASE ? 'E' : 'P') : 'M'};
 }
 static void click(XButtonEvent e) {
@@ -415,9 +464,13 @@ static void click(XButtonEvent e) {
         return;
     }
     if (y >= H - 20) {
+        if (x >= assist_x()) {
+            action(ASSIST);
+            return;
+        }
         int l = 3;
-        for (int i = 0; i < 8; i++) {
-            if (x >= l && x < l + widths[i])
+        for (int i = 0; i < ASSIST; i++) {
+            if (l + widths[i] <= assist_x() - 2 && x >= l && x < l + widths[i])
                 action(i);
             l += widths[i] + 2;
         }
@@ -428,19 +481,20 @@ static void click(XButtonEvent e) {
             action(OPEN);
         return;
     }
+    anchor = -1;
     if (e.button == Button3 || tool != TEXT) {
+        pen_down = e.time;
+        if (e.button == Button3 || tool != SHAPES)
+            recent_count = 0;
         stroke = e.button;
         inktool = e.button == Button3 ? ERASE : tool;
         ink(x, y, 1);
     } else {
-        row = bound((y + 20 - BASE + PITCH) / PITCH - 1 + scroll, 0, ROWS - 1);
-        col = 0;
+        locate(x, y);
         if (!length(row))
             lines[row].x = bound(x + pan, 8, 24000);
-        else
-            while (col < length(row) &&
-                   xpos(row, col) + advance[(unsigned char)lines[row].text[col]] / 2 < x + pan)
-                col++;
+        anchor = position();
+        selecting = 1;
     }
 }
 static void key(XKeyEvent e) {
@@ -464,6 +518,10 @@ static void key(XKeyEvent e) {
         }
         return;
     }
+    if (sym == XK_F10) {
+        action(ASSIST);
+        return;
+    }
     if (e.state & ControlMask) {
         switch (XLookupKeysym(&e, 0)) {
         case XK_z:
@@ -484,12 +542,17 @@ static void key(XKeyEvent e) {
         case XK_t:
             action(TEXT);
             break;
+        case XK_g:
+            action(SHAPES);
+            break;
         case XK_e:
             action(ERASE);
             break;
         }
         return;
     }
+    anchor = -1;
+    selecting = 0;
     if (sym == XK_Escape) {
         select_tool(PEN);
         return;
@@ -586,6 +649,7 @@ int main(int argc, char **argv) {
     title();
     cursors[PEN] = XCreateFontCursor(d, XC_pencil);
     cursors[TEXT] = XCreateFontCursor(d, XC_xterm);
+    cursors[SHAPES] = XCreateFontCursor(d, XC_crosshair);
     cursors[ERASE] = XCreateFontCursor(d, XC_target);
     select_tool(PEN);
     signal(SIGINT, stop);
@@ -613,7 +677,7 @@ int main(int argc, char **argv) {
                 if (stroke)
                     continue;
                 click(e.xbutton);
-                if (stroke && inktool == PEN && !redraw) {
+                if (stroke && inktool != ERASE && !redraw) {
                     draw_status();
                     XCopyArea(d, canvas, win, gc, 0, 20, W, 17, 0, 20);
                     show_segment();
@@ -622,11 +686,15 @@ int main(int argc, char **argv) {
                 break;
             }
             case MotionNotify: {
+                if (selecting) {
+                    locate(e.xmotion.x, e.xmotion.y);
+                    break;
+                }
                 if (!stroke)
                     continue;
                 int before = npts;
                 ink(e.xmotion.x, e.xmotion.y, 0);
-                if (stroke && inktool == PEN && !redraw) {
+                if (stroke && inktool != ERASE && !redraw) {
                     if (npts > before)
                         show_segment();
                     continue;
@@ -634,13 +702,21 @@ int main(int argc, char **argv) {
                 break;
             }
             case ButtonRelease:
+                if (selecting) {
+                    selecting = 0;
+                    locate(e.xbutton.x, e.xbutton.y);
+                    break;
+                }
                 if (stroke && stroke == (int)e.xbutton.button) {
                     stroke = 0;
                     idle_at = now_ms() + 400;
+                    if (interpret(e.xbutton.time) || scrub())
+                        redraw = 1;
                 }
                 continue;
             case FocusOut:
-                stroke = 0;
+                recent_count = 0;
+                selecting = stroke = 0;
                 if (dirty)
                     save(0);
                 break;

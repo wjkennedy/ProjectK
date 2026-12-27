@@ -539,10 +539,12 @@ static void click(XButtonEvent e) {
             run_app("k-clock");
         else if (x < 202)
             run_app("k-notes");
-        else if (x < task_start() - 50)
+        else if (W >= 560 && x < 252)
             run_app("xcalc");
-        else if (x < task_start())
+        else if (W >= 560 && x < 302)
             show(LIST, 0);
+        else if (x < task_start())
+            run_app("k-cards");
         else if (x >= W - 62)
             show(SETTINGS, 0);
         else {

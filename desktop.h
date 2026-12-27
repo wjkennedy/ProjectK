@@ -107,7 +107,7 @@ static void dock_icon(int x, Sprite s, const char *name) {
     stamp(s, x - s.w / 2, y + 3 + (30 - s.h) / 2);
     label(x - textwidth(name) / 2, y + 33, W, name, 1, 0);
 }
-static int task_start(void) { return W >= 560 ? 302 : 202; }
+static int task_start(void) { return W >= 640 ? 352 : W >= 560 ? 302 : 202; }
 static int slots(void) {
     return (W - task_start() - 62) / 90 > 0 ? (W - task_start() - 62) / 90 : 1;
 }
@@ -135,17 +135,30 @@ static void draw_dock(void) {
     rect(0, 0, W, dock_height, 15);
     rect(0, prefs[DOCK_TOP] ? dock_height - 2 : 0, W, 2, 0);
     dock_icon(27, icon_terminal, "Terminal");
-    // The folder from the Notes header, at an integer magnification.
-    for (int j = 0; j < 13; j++)
-        for (int x = 0; x < 16; x++)
-            if (sample(actions, j * actions.w + x) == 0)
-                rect(63 + 2 * x, y + 4 + 2 * j, 2, 2, 0);
+    // Stack the native folder from the left half of the Notes header.
+    for (int layer = -1; layer <= 1; layer++) {
+        int left = 79 - 8 + layer * 6, top = y + 10 + layer * 6;
+        rect(left, top, 17, 13, 15);
+        for (int j = 0; j < 13; j++)
+            for (int i = 0; i < 17; i++)
+                if (!sample(actions, j * actions.w + i))
+                    rect(left + i, top + j, 1, 1, 0);
+    }
     label(79 - textwidth("Files") / 2, y + 33, W, "Files", 1, 0);
     dock_icon(126, icon_clock, "Clock");
     dock_icon(173, page, "Notes");
     if (W >= 560) {
         dock_icon(224, icon_calc, "Calc");
         dock_icon(273, icon_apps, "Windows");
+    }
+    if (W >= 640) {
+        box(307, y+4, 30, 25, 15);
+        rect(310,y+6,24,5,0);
+        for(int pin=311;pin<334;pin+=3) rect(pin,y+7,1,3,15);
+        rect(312,y+15,20,2,0);
+        rect(312,y+20,12,1,0);
+        rect(312,y+23,9,1,0);
+        label(322-textwidth("Cards")/2,y+33,W,"Cards",1,0);
     }
     dock_icon(W - 32, icon_prefs, "Settings");
     for (int i = 6; i < 44; i += 3) {

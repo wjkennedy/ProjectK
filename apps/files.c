@@ -3,6 +3,7 @@
 #define _GNU_SOURCE
 #endif
 #include "app.h"
+#include "package_drag.h"
 #include <dirent.h>
 #include <fcntl.h>
 #include <stdarg.h>
@@ -347,6 +348,8 @@ static void action(enum Action op) {
         const char *ext = strrchr(e->name, '.');
         if (ext && !strcasecmp(ext, ".enote"))
             app_launch("k-notes", path, folder);
+        else if (ext && !strcasecmp(ext, ".ata"))
+            app_launch("k-cards", path, folder);
 #ifdef __APPLE__
         else
             app_launch("/usr/bin/open", path, folder);
@@ -595,6 +598,12 @@ static void mouse(XButtonEvent b) {
     }
     select_row(row);
     last_click = b.time;
+    Entry *entry = choice();
+    char path[PATH_MAX];
+    const char *ext = entry ? strrchr(entry->name, '.') : NULL;
+    if (entry && entry->regular && !entry->link && ext && !strcasecmp(ext, ".pkg") &&
+        join(path, folder, entry->name))
+        start_package(b, path);
 }
 static void key_input(XKeyEvent *ev) {
     KeySym sym;
@@ -774,9 +783,16 @@ int main(int argc, char **argv) {
             mouse(e.xbutton);
             break;
         case ButtonRelease:
+            if (e.xbutton.button == Button1)
+                release_package(e.xbutton);
             dragging = 0;
             continue;
+        case ClientMessage:
+        case SelectionRequest:
+            package_reply(e);
+            continue;
         case MotionNotify:
+            drag_package(e.xmotion);
             if (!dragging)
                 continue;
             scroll_to(e.xmotion.y);

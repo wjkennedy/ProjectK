@@ -11,10 +11,17 @@ The Xlib applications install alongside the manager in `~/.local/bin`. The exist
 | Program | Use |
 | --- | --- |
 | `k-clock` | [Analog and digital clock, alarm, timer and stopwatch](apps/clock.md). Leave Clock open for alerts. |
-| `k-terminal` | Interactive shell on a PTY using [libvterm 0.3.3](third_party/libvterm/README.md). Scroll with the wheel or Shift+Page Up/Down. Drag to select, Ctrl+Shift+C/V to copy and paste. Pasted line breaks become spaces. Rendering is monochrome. |
+| `k-terminal` | Interactive shell on a PTY using [libvterm 0.3.3](third_party/libvterm/README.md). Scroll with the wheel or Shift+Page Up/Down. Drag to select, Ctrl+Shift+C/V to copy and paste. Pasted line breaks become spaces. Click **Minico** to cycle bitmap sizes when the [local font](#minico) is installed. |
 | `k-files [directory]` | Double-click to open. Ctrl+L enters a path, Ctrl+N creates a folder, F2 renames, Ctrl+C/V copies a file. Terminal opens a shell in the current folder. Select an image and press Ctrl+B to preview it. |
-| `k-notes [file.enote]` | Draw or type. Right-drag to erase. Ctrl+Z undoes, Ctrl+S saves, Ctrl+Shift+S saves a named copy. Text and ink autosave together in `~/K Notes` after 400 ms of idle time or at a stroke boundary after two seconds of continuous writing. Leaving the window or closing it also saves changes. Open from Files or use Ctrl+O. Text uses printable ASCII. |
+| `k-notes [file.enote]` | Choose Shapes (Ctrl+G) for fitted SVG. [Markdown notes, scribble erase and Assist](apps/notes.md). Right-drag for precise erasing. Ctrl+Z undoes, Ctrl+S saves, Ctrl+Shift+S saves a named copy. Text and ink autosave together in `~/K Notes` after 400 ms of idle time or at a stroke boundary after two seconds of continuous writing. Leaving the window or closing it also saves changes. Open from Files or use Ctrl+O. Text uses printable ASCII. |
+| `k-cards [image.ata]` | [Create, inspect and repack Newton ATA card images](apps/cards.md). Double-click an .ata image in Files, select a store, then drop trusted Newton packages onto Cards. |
 | `k-background [image]` | Open the background panel. Also available under Preferences and from Files. |
+
+## Minico
+
+K Terminal reads printable ASCII from Michael Peay’s plain and bold Minico bitmaps directly from the original [PT100 Minico package on UNNA](https://www.unna.org/unnasearch/entry.php?pkey=437). The font is not bundled. Place a local copy of `minico.pkg` (32,900 bytes) in `~/.local/share/project-k/`. No emulator is required for Terminal. The standard X font handles other characters and is the fallback when the package is missing.
+
+Click **Minico** in the toolbar to cycle 9, 10, 12 and 18 point sizes. Their cells measure 4×9, 5×10, 6×12 and 7×18 pixels. Set `K_MINICO_SIZE=12` before launch for a denser grid, or `K_MINICO_SIZE=0` for the X font. The default is 18.
 
 ## Backgrounds
 
@@ -47,7 +54,7 @@ To revert, quit XQuartz and restore your saved startup file. The included `resto
 
 Build with C11, make, pkg-config, Xlib, libXinerama and libXtst. Run `make` to build from the included UI headers. Only `make regenerate-assets` requires the original ROM and LCD recording from the research workspace. The demo uses Xephyr, the tests use Xvfb, and automated input tests need XTEST. XQuartz tools under /opt/X11 are supported.
 
-The dock is directly below the menu bar by default. If hidden, click **Show dock** at the top right or press **Alt+D**. Clear **Dock at top** to place it along the bottom. The first four buttons launch Terminal, Files, Clock and Notes. Wide displays also have xcalc and Windows. Click a task to raise or restore it, or click the active one to minimize it. Windows lists all workspaces, including overflow tasks. A dash beside the workspace number means minimized.
+The dock is directly below the menu bar by default. If hidden, click **Show dock** at the top right or press **Alt+D**. Clear **Dock at top** to place it along the bottom. The first four buttons launch Terminal, Files, Clock and Notes. Wide displays also have xcalc and Windows. Cards appears at 640 pixels and above. Click a task to raise or restore it, or click the active one to minimize it. Windows lists all workspaces, including overflow tasks. A dash beside the workspace number means minimized.
 
 **Settings** (Alt+P) controls dock visibility and position, clock, pointer size, initial window mode and pointer focus. If a prior session saved the filled-window preference, turn on **Open in floating windows** or choose **Defaults**. Changes save immediately in `~/.ematewmrc`. Defaults resets all six. Use `./demo.sh --reference` for the original Notes capture with fixed clock and no saved preferences.
 

@@ -10,8 +10,42 @@ Run `make -C wm check-recognition` from the workspace root. This local
 research target requires Ruby, Python 3, a C11 compiler, the existing ROM,
 Einstein symbols and recordings. The desktop build does not run these probes.
 [ink.h](ink.h) and [ink.c](ink.c) are portable C and require no ROM.
-They implement the preset table, a timed stroke representation and one
-shape test. They do not recognize words, fit shapes or intercept input.
+They implement the preset table, a timed stroke representation and the closure
+gate. [shape.c](shape.c) implements K's shape recognizer. It uses
+the recovered closure test at unit scale with a four-sample gate for
+boxes, ellipses and polygons. A separate circle fit runs first on near-round
+strokes. It uses angular coverage, radial error, elongation and sharp turns
+to distinguish a loop with a gap or short overlap from an open arc or box.
+This exception to the endpoint gate is specific to K. The fitter resamples
+at equal distances for straight-line regression, side support and curve fitting. Polygon simplification preserves the source corners.
+Tilted near-rectangles are projected onto perpendicular axes.
+
+### Grouping and alignment in K
+
+The grouping, fitting and snapping thresholds below are K design choices.
+They have not been recovered from the Rosetta implementation.
+
+- `k_join` orders up to six open strokes by endpoint proximity and reverses
+  traversal when needed. The pen-up to pen-down limit is 1,400 ms. Joins
+  must be closer than 16% of the longest chord, clamped to 6–18 pixels.
+  The combined loop goes through the same single-stroke classifier.
+- Notes keeps the original sample ranges and separate visible stroke indices.
+  One undo restores the pieces. Undo, tool changes and focus loss clear the
+  pending group. The SVG has no timing dependency.
+- `k_align` uses similarly sized neighbors to suggest dimensions and a shared
+  centerline. `k_connect` uses endpoint, corner and midpoint targets within
+  eight pixels. Notes looks back up to 16 fitted objects and stops at an eraser.
+- Regression S1 checks equal 88-unit spans and common vertical bounds for the
+  recorded pair. With a two-pixel pen this targets the observed 90-pixel size.
+  The fitted centers still differ from the recording by about one to two
+  pixels. This does not establish exact raster parity.
+
+Run `python3 recognition/noise.py` in the project directory for 900 synthetic
+traces. Each has 49 samples with Gaussian jitter of 1.6 pixels per axis.
+The test checks output classes, including rejection of double loops, figure
+eights and zigzags. It does not estimate accuracy on real handwriting.
+`make check` also exercises multi-stroke grouping, undo, alignment and SVG
+round trips through the live X11 Notes application.
 
 ## Evidence and scope
 
@@ -100,8 +134,7 @@ delay includes display updates. It is not a measured timeout.
 
 Show ink immediately and let a writer keep going without waiting for recognition.
 Keep strokes individually undoable even when several are saved together.
-The existing ENOTE 1 file retains raw positions and stroke boundaries, without
-timing. A future Notes recognizer can take a timed, read-only bundle from the
+New notes store Markdown and SVG primitives without timing. A future Notes recognizer can take a timed, read-only bundle from the
 live pen stream. Associate results with a document revision and stroke range.
 Discard stale results after undo, editing or switching notes. Offer conversion
 as one reversible action and retain the original ink if no candidate is accepted.

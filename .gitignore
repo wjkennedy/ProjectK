@@ -10,3 +10,4 @@
 /third_party/libvterm/src/*.o
 /k-background
 .DS_Store
+/k-cards

@@ -15,6 +15,7 @@ typedef struct {
 } Row;
 static Row history[HISTORY];
 static int head, stored, scroll, cols, rows, cw, ch, base, master, show_cursor = 1, alternate;
+#include "minico.h"
 static int anchor = -1, endpos = -1, selecting;
 static char *selection;
 static Atom clipboard, utf8, targets;
@@ -110,9 +111,18 @@ static void draw(void) {
                     c = '?';
                 XChar2b letter = {c >> 8, c & 255};
                 XSetForeground(d, gc, gray[invert ? 15 : 0]);
-                XDrawString16(d, canvas, gc, px, py + base, &letter, 1);
-                if (cell.attrs.bold)
-                    XDrawString16(d, canvas, gc, px + 1, py + base, &letter, 1);
+                if (minico_active && c >= 32 && c <= 126)
+                    draw_minico(px, py, c, cell.attrs.bold);
+                else {
+                    XRectangle clip = {px, py, cw, ch};
+                    if (minico_active)
+                        XSetClipRectangles(d, gc, 0, 0, &clip, 1, Unsorted);
+                    XDrawString16(d, canvas, gc, px, py + base, &letter, 1);
+                    if (cell.attrs.bold)
+                        XDrawString16(d, canvas, gc, px + 1, py + base, &letter, 1);
+                    if (minico_active)
+                        XSetClipMask(d, gc, None);
+                }
             }
             if (cell.attrs.underline)
                 rect(px, py + ch - 1, cw, 1, invert ? 15 : 0);
@@ -125,6 +135,10 @@ static void draw(void) {
     if (W > 210)
         button(153, H - 21, 52, "Bottom");
     char msg[64];
+    if (minico_active && W >= 395) {
+        snprintf(msg, sizeof msg, "Minico %d", ch);
+        button(209, H - 21, 80, msg);
+    }
     if (scroll)
         snprintf(msg, sizeof msg, "%d lines up", scroll);
     else
@@ -302,7 +316,13 @@ static int event(XEvent e) {
                 copy_selection();
             else if (x < 151)
                 paste(clipboard);
-            else
+            else if (minico_active && W >= 395 && x >= 209 && x < 289) {
+                int old = ch;
+                cw = cw == 7 ? 4 : cw + 1;
+                ch = (int[]){9, 10, 12, 18}[cw - 4];
+                base += ch / 2 - old / 2;
+                size_grid();
+            } else
                 move_scroll(-stored);
         } else {
             anchor = endpos = position(x, y);
@@ -344,6 +364,9 @@ int main(void) {
     cw = font->max_bounds.width;
     ch = font->ascent + font->descent + 1;
     base = font->ascent;
+    minico_active = load_minico();
+    if (minico_active)
+        base = (ch - font->ascent - font->descent) / 2 + font->ascent;
     size_grid();
     clipboard = XInternAtom(d, "CLIPBOARD", False);
     utf8 = XInternAtom(d, "UTF8_STRING", False);

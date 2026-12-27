@@ -2,7 +2,7 @@
 import ctypes as C
 import ctypes.util
 from pathlib import Path
-import os, re, subprocess as sp, tempfile, time
+import os, re, subprocess as sp, sys, tempfile, time
 
 def run(*args):
     sp.run(args, check=True)
@@ -77,7 +77,64 @@ def test():
         if capture:
             raw=sp.check_output(['xwd','-root','-silent'])
             sp.run(['ffmpeg','-v','error','-f','image2pipe','-c:v','xwd','-i','-','-frames:v','1','-pix_fmt','rgb24','-y',str(capture/(name+'.png'))],input=raw,check=True)
+    def origin(title):
+        line=next(l for l in tree().splitlines() if '"'+title in l)
+        return tuple(map(int,re.search(r'\+(\d+)\+(\d+)$',line.strip()).groups()))
+    def draw(points):
+        for i,(x,y) in enumerate(points):
+            motion(display,0,left+x,top+y,0)
+            if not i:button(display,1,1,0)
+            sync(display,0);time.sleep(1/24)  # Match recorded pen sample cadence.
+        button(display,1,0,0)
+        sync(display,0)
     named('Project K Dock')
+    if mcp_demo:
+        # Only the disposable test HOME records helper output. A live install
+        # sends the result directly back to the Assist window.
+        helper=Path('.config/project-k/assist')
+        helper.parent.mkdir(parents=True)
+        helper.write_text('#!/bin/sh\nset -eu\ncat > request.txt\n"$K_MCP_DEMO" < request.txt > reply.tmp\n'
+                          'cat reply.tmp\nmv reply.tmp reply\n')
+        helper.chmod(0o700)
+        def window_shot(title, name):
+            if capture:
+                raw=sp.check_output(['xwd','-silent','-name',title])
+                sp.run(['ffmpeg','-v','error','-f','image2pipe','-c:v','xwd','-i','-',
+                        '-frames:v','1','-pix_fmt','rgb24','-y',str(capture/(name+'.png'))],
+                       input=raw,check=True)
+        click(173,48);named('Notes - Untitled')
+        left,top=origin('Notes - Untitled')
+        phrase='project k can count these eight words locally'
+        text(phrase);tap(0xff0d);text('this line stays in notes')
+        tap('s',True)
+        wait_for(lambda:any(b'this line stays in notes' in p.read_bytes()
+                            for p in Path('K Notes').glob('*.enote')))
+        draw([(7,55),(410,55)])
+        time.sleep(.15)
+        window_shot(next(re.search(r'"(Notes - [^"]+)"',l)[1] for l in tree().splitlines()
+                         if '"Notes - ' in l),'selection')
+        click(left+570,top+403);named('Assist')
+        ax,ay=origin('Assist')
+        time.sleep(.2)
+        window_shot('Assist','preview')
+        assert not Path('request.txt').exists()
+        click(ax+458,ay+300)
+        for _ in range(450):
+            if Path('reply').exists():
+                break
+            time.sleep(.1)
+        assert Path('request.txt').read_bytes()==phrase.encode()
+        output=Path('reply').read_text()
+        assert f'notes   /   {len(phrase)} bytes' in output
+        assert 'PASS   7 tool calls   /   8 words' in output
+        assert output.count('2 words')==4 and output.count('4 words')==2
+        assert 'matches byte for byte' in output
+        time.sleep(.35)
+        window_shot('Assist','result')
+        print(output)
+        tap(0xff1b)
+        wait_for(lambda:'"Assist"' not in tree())
+        return
     run(binpath/'k-background','--save','--fg','11','--bg','12','--pattern','Gray')
     im=image(display,root,0,96,8,8,0xffffffff,2)
     assert {pixel(im,x,y) for x in range(8) for y in range(8)}=={0xbbbbbb,0xcccccc}
@@ -100,16 +157,90 @@ def test():
     wait_for(ink_visible)
     button(display,1,0,0);sync(display,0)
     click(614,467)
-    wait_for(lambda:any(p.read_bytes().count(b'\nP ')==2 for p in notes.glob('*.enote')))
+    wait_for(lambda:any(p.read_bytes().count(b'<polyline ')==2 for p in notes.glob('*.enote')))
     tap('z',True);tap('z',True)
     wait_for(lambda:not ink_visible())
     print('Live ink, two-stroke autosave and individual undo passed')
+    left,top=origin('Notes - Note')
+    doc=next(notes.glob('*.enote'))
+    def saved(count):
+        tap('s',True)
+        wait_for(lambda:doc.read_bytes().count(b'<polyline ')==count)
+    pts=[]
+    for event in (binpath/'recognition/fixtures/smile.txt').read_text().splitlines():
+        frame,cmd,*xy=event.split()
+        if int(frame)>152:break
+        if cmd=='down':pts.append(tuple(map(int,xy)))
+        else:
+            draw(pts)
+            pts=[]
+            if frame=='92':saved(4)
+    saved(0)
+    tap('z',True);saved(4)
+    for i in range(4):tap('z',True)
+    saved(0)
+    print('Recorded scrub erased the face, saved and restored all four strokes')
     motion(display,0,530,430,0);button(display,1,1,0)
     for x,y in [(550,450),(585,413),(600,428)]:motion(display,0,x,y,0)
     button(display,1,0,0);sync(display,0);time.sleep(.2)
     text('project k');tap('s',True)
-    wait_for(lambda: any(b'project k' in p.read_bytes() and b'\nM ' in p.read_bytes() for p in notes.glob('*.enote')))
+    wait_for(lambda: any(b'project k' in p.read_bytes() and b'<polyline ' in p.read_bytes() for p in notes.glob('*.enote')))
     shot('notes')
+    helper=Path('.config/project-k/assist')
+    helper.parent.mkdir(parents=True)
+    helper.write_text('#!/bin/sh\n{ echo "$K_ASSIST_SOURCE"; cat; } > "$HOME/assist-data"\necho Done\n')
+    helper.chmod(0o700)
+    data=Path('assist-data')
+    tap(0xff0d);text('private')
+    draw([(7,55),(115,55)])
+    click(left+570,top+403)
+    named('Assist')
+    time.sleep(.15)
+    ax,ay=origin('Assist')
+    shot('assist')
+    assert not data.exists()
+    click(ax+458,ay+300)
+    wait_for(lambda:data.exists() and data.read_bytes()==b'notes\nproject k')
+    tap(0xff1b)
+    wait_for(lambda:'"Assist"' not in tree())
+    print('Assist sent only the highlighted text after confirmation')
+    click(left+18,top+403)
+    draw([(6,50),(105,52),(6,54),(105,56),(6,58),(105,60),(6,62)])
+    tap('s',True)
+    wait_for(lambda:b'project k' not in doc.read_bytes())
+    tap('z',True);tap('s',True)
+    wait_for(lambda:b'project k' in doc.read_bytes())
+    for _ in 'private':tap('z',True)
+    tap('s',True)
+    wait_for(lambda:b'private' not in doc.read_bytes())
+    print('Text scrub and undo passed')
+    # Own a temporary clipboard and respond to Assist's UTF8_STRING request.
+    atom=bind(X,'XInternAtom',U,ptr,C.c_char_p,I)
+    clip=atom(display,b'CLIPBOARD',0)
+    owner=bind(X,'XCreateSimpleWindow',U,ptr,U,I,I,I,I,I,U,U)(display,root,0,0,1,1,0,0,0)
+    bind(X,'XSetSelectionOwner',I,ptr,U,U,U)(display,clip,owner,0)
+    sync(display,0)
+    tap(0xffc7) # F10
+    named('Assist')
+    event=(U*24)()
+    wait_for(lambda:bind(X,'XCheckTypedEvent',I,ptr,I,ptr)(display,30,event))
+    requestor,selection,target,prop,stamp=event[5:10]
+    assert selection==clip and target==atom(display,b'UTF8_STRING',0)
+    sample=b'$(touch unsafe)\nsecond line'
+    bind(X,'XChangeProperty',I,ptr,U,U,U,I,I,C.c_char_p,I)(display,requestor,prop,target,8,0,sample,len(sample))
+    reply=(U*24)(31,0,1,display,requestor,selection,target,prop,stamp)
+    bind(X,'XSendEvent',I,ptr,U,I,U,ptr)(display,requestor,0,0,reply)
+    sync(display,0);time.sleep(.15)
+    ax,ay=origin('Assist')
+    assert data.read_bytes()==b'notes\nproject k'
+    click(ax+458,ay+300)
+    wait_for(lambda:data.read_bytes()==b'clipboard\n'+sample)
+    assert not Path('unsafe').exists()
+    tap(0xff1b)
+    wait_for(lambda:'"Assist"' not in tree())
+    print('Assist clipboard text passed verbatim')
+
+
     click(78,48);named('Files')
     tap('n',True);text('docs');tap(0xff0d)
     wait_for(lambda: Path('docs').is_dir())
@@ -134,14 +265,100 @@ def test():
     left,top=map(int,re.search(r'\+(\d+)\+(\d+)$',line.strip()).groups())
     click(left+25,top+316)
     wait_for(lambda:tree().count('"Files')>=2)
+    # Open a legacy file, add shapes in Notes and read back the actual SVG.
+    import math
+    import xml.etree.ElementTree as ET
+    sample=Path('Shapes.enote')
+    sample.write_text('ENOTE 1\nT 0 8 # Geometry\nT 2 42 **Shapes** and freehand ink\nP 3 120\nM 20 122\n')
+    def open_sample():
+        proc=sp.Popen([binpath/'k-notes',sample.resolve()],stderr=log)
+        named('Notes - Shapes.enote')
+        time.sleep(.12)
+        return proc
+    proc=open_sample()
+    left,top=origin('Notes - Shapes.enote')
+    click(left+150,top+403)
+    loop=[(round(95+40*math.cos(i*math.pi/12)),round(180+41*math.sin(i*math.pi/12))) for i in range(25)]
+    draw(loop)
+    tap('s',True)
+    wait_for(lambda:b'<circle ' in sample.read_bytes())
+    tap('z',True);tap('s',True)
+    wait_for(lambda:sample.read_bytes().count(b'<polyline ')==2)
+    tap('z',True)
+    # Four separate sides, opposite edges first, reversed bottom and left.
+    for side in [[(60,140),(141,142)],[(142,220),(59,222)],
+                 [(60,219),(61,142)],[(140,141),(141,221)]]:
+        draw(side)
+    tap('s',True)
+    wait_for(lambda:b'<rect ' in sample.read_bytes())
+    assert b'<line ' not in sample.read_bytes()
+    tap('z',True);tap('s',True)
+    wait_for(lambda:sample.read_bytes().count(b'<line ')==3)
+    assert sample.read_bytes().count(b'<polyline ')==2
+    for _ in range(7):tap('z',True)
+    draw(loop)
+    draw([(161,142),(241,144),(241,222),(160,221),(161,143)])
+    draw([(275,220),(323,141),(373,220),(275,220)])
+    draw([(round(469+61*math.cos(i*math.pi/12)),round(180+34*math.sin(i*math.pi/12))) for i in range(25)])
+    draw([(53,260),(250,262),(530,259)])
+    draw([(190,313),(240,283),(290,328),(340,284)])
+    tap('s',True)
+    wait_for(lambda:b'<ellipse ' in sample.read_bytes() and sample.read_bytes().count(b'<polyline ')==2)
+    original=sample.read_text()
+    assert '\n# Geometry\n\n**Shapes** and freehand ink\n' in original
+    svg=original[original.index('<svg '):]
+    tags=[el.tag.split('}')[-1] for el in ET.fromstring(svg)]
+    assert tags==['polyline','circle','rect','polygon','ellipse','line','polyline'],tags
+    circle,box=list(ET.fromstring(svg))[1:3]
+    assert int(box.get('width'))==int(box.get('height'))==2*int(circle.get('r'))
+    assert int(box.get('y'))==int(circle.get('cy'))-int(circle.get('r'))
+    if capture:
+        (capture/'Shapes.enote').write_text(original)
+        raw=sp.check_output(['xwd','-silent','-name','Notes - Shapes.enote'])
+        run_capture=['ffmpeg','-v','error','-f','image2pipe','-c:v','xwd','-i','-','-frames:v','1','-pix_fmt','rgb24','-y',str(capture/'shapes.png')]
+        sp.run(run_capture,input=raw,check=True)
+    proc.terminate();proc.wait(timeout=3)
+    wait_for(lambda:'"Notes - Shapes.enote"' not in tree())
+    proc=open_sample()
+    tap(0xff57);text('x');tap('s',True)
+    wait_for(lambda:'# Geometryx' in sample.read_text())
+    assert sample.read_text().split('<svg ',1)[1]==svg.split('<svg ',1)[1]
+    proc.terminate();proc.wait(timeout=3)
+    click(322,48);named('Cards')
+    time.sleep(.15)
+    x,y=origin('Cards')
+    click(x+249,y+69) # 16 MiB
+    click(x+145,y+96) # two stores
+    click(x+330,y+157)
+    click(x+56,y+230) # manual mounting for the second store
+    click(x+433,y+341)
+    image_file=Path('K Cards/Card-16M-2.ata')
+    wait_for(image_file.exists)
+    info=sp.check_output([binpath/'k-cards','--inspect',image_file],text=True)
+    assert '2 stores' in info and 'manual' in info and 'auto' in info
+    if capture:
+        raw=sp.check_output(['xwd','-silent','-name','Cards'])
+        sp.run(['ffmpeg','-v','error','-f','image2pipe','-c:v','xwd','-i','-','-frames:v','1','-pix_fmt','rgb24','-y',str(capture/'cards.png')],input=raw,check=True)
+    click(x+50,y+341)
+    time.sleep(.25)
+    tap(0xff50);tap(0xff0d)
+    wait_for(lambda:tree().count('"Cards"')>=2)
+    print('Cards dock, build, per-store flags and Files association passed')
+    print('Shapes, undo, Markdown, legacy migration and SVG round trip passed')
     print('Files reopened the saved note and launched from Background')
     print('Root pixels, dock launch, PTY shell input, clock, ink + text, folder creation and image preview passed')
 
 if __name__=='__main__':
     binpath=Path(__file__).resolve().parent
+    mcp_demo=os.environ.get('K_MCP_DEMO') if '--mcp' in sys.argv else None
+    if '--mcp' in sys.argv and not mcp_demo:
+        mcp_demo=Path.home()/'.local/share/project-k/assist-mcp'
+    if mcp_demo:
+        os.environ['K_MCP_DEMO']=str(Path(mcp_demo).resolve(strict=True))
     capture=Path(os.environ['K_SHOTS']).resolve() if 'K_SHOTS' in os.environ else None
     with tempfile.TemporaryDirectory() as home:
         os.chdir(home)
+        os.environ.pop("K_ASSIST",None)
         os.environ.update(HOME=home,SHELL='/bin/sh',PATH='/opt/X11/bin:'+os.environ['PATH'])
         raster()
         with tempfile.TemporaryFile() as log:
