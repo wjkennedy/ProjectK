@@ -2,6 +2,10 @@
 
 A stacking Xlib window manager with eMate-inspired controls. The desktop fills the X screen and follows root size changes. Applications open in separate floating windows by default. The root is a plain gray desktop. The menu and dock are separate X11 windows. Maximized clients respect the space they reserve, and fullscreen clients hide them until you exit fullscreen.
 
+The [GreenBox integration plan](greenbox.md) uses the reconstructed Newton
+runtime as a managed X11 client first, with a later path to embedded and
+multi-surface Newton applications.
+
 ![A 1280×800 desktop with all four native applications](session.png)
 
 ## Applications
@@ -16,6 +20,7 @@ The Xlib applications install alongside the manager in `~/.local/bin`. The exist
 | `k-notes [file.enote]` | Choose Shapes (Ctrl+G) for fitted SVG. [Markdown notes, scribble erase and Assist](apps/notes.md). Right-drag for precise erasing. Ctrl+Z undoes, Ctrl+S saves, Ctrl+Shift+S saves a named copy. Text and ink autosave together in `~/K Notes` after 400 ms of idle time or at a stroke boundary after two seconds of continuous writing. Leaving the window or closing it also saves changes. Open from Files or use Ctrl+O. Text uses printable ASCII. |
 | `k-cards [image.ata]` | [Create, inspect and repack Newton ATA card images](apps/cards.md). Double-click an .ata image in Files, select a store, then drop trusted Newton packages onto Cards. |
 | `k-background [image]` | Open the background panel. Also available under Preferences and from Files. |
+| `greenbox [options]` | Launch the reconstructed Newton runtime as a managed K client. Set `K_NEWTON_BIN` to its executable and use `K_GREENBOX_STORE` to choose the persistent store. |
 
 ## Minico
 

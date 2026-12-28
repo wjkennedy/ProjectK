@@ -1,5 +1,9 @@
 # Project K pen input research
 
+The broader ROM reconstruction pass is documented in
+[rom-re.md](rom-re.md). It maps the input, dock, palette, cursor, recognition,
+card, store, and package seams that the Xorg desktop should expose as services.
+
 The first decision is what the focused field accepts. In the saved samples,
 the handwritten “o” passes the same endpoint test as the circle. A desktop
 that turns every closed stroke into geometry would corrupt text.

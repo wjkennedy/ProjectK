@@ -23,7 +23,7 @@ static int W, H, reference, nested;
 #include "root_background.h"
 
 typedef struct Client {
-    Window win, frame;
+    Window win, frame, closebox;
     int monitor, xephyr;
     int x, y, w, h, border, dialog, floating, hidden, full, placed, fx, fy, fw, fh;
     unsigned long order, desk;
@@ -40,6 +40,7 @@ enum { NONE, LIST, KEYS, EDIT, SETTINGS, KMENU, EXTRAS, ADD };
 static int panel, shifted, caps, option, offset;
 static int restart_wm, key_drag, key_dx, key_dy, key_x, key_y, key_w, key_h;
 static int starting = 1, conflict;
+static int squiggle_phase;
 
 static void stop(int sig) {
     (void)sig;
@@ -220,6 +221,11 @@ static void manage(Window w) {
     XAddToSaveSet(d, w);
     XSetWindowBorderWidth(d, w, 0);
     XReparentWindow(d, w, c->frame, 0, 0);
+    if (!c->full && (c->floating || c->dialog)) {
+        c->closebox = XCreateSimpleWindow(d, c->frame, 0, 0, 12, 12, 0, gray[0], gray[15]);
+        XSelectInput(d, c->closebox, ButtonPressMask | ExposureMask);
+        draw_closebox(c->closebox);
+    }
     // Leave room to reach other windows when a client requests the whole screen.
     if (c->floating && !reference) {
         a.width = clamp(a.width, 160, W * 4 / 5);
@@ -240,6 +246,7 @@ static void manage(Window w) {
     layout(c, a.width, a.height);
     XMapWindow(d, w);
     XMapWindow(d, c->frame);
+    present_from_bottom(c);
     sync_state(c);
     c->next = clients;
     clients = c;
@@ -262,6 +269,8 @@ static void remove_client(Client *c, int exiting) {
     XDeleteProperty(d, c->win, netdesk);
     if (dragging == c->win)
         dragging = None;
+    if (c->closebox)
+        XDestroyWindow(d, c->closebox);
     XDestroyWindow(d, c->frame);
     if (!exiting) {
         publish();
@@ -283,6 +292,33 @@ static void remove_client(Client *c, int exiting) {
 static void run_app(const char *program) {
     spawn_program(program, NULL, NULL, ConnectionNumber(d));
 }
+static void toggle_app(const char *program, const char *title_prefix) {
+    size_t n = strlen(title_prefix);
+    for (Client *c = clients; c; c = c->next) {
+        if (strncmp(c->title, title_prefix, n))
+            continue;
+        if (c == active && !c->hidden)
+            minimize(c);
+        else {
+            c->hidden = 0;
+            XMapWindow(d, c->frame);
+            sync_state(c);
+            focus(c);
+        }
+        return;
+    }
+    run_app(program);
+}
+static void animate_dialogs(void) {
+    int have = 0;
+    for (Client *c = clients; c; c = c->next)
+        if (c->dialog && !c->hidden) {
+            have = 1;
+            frame_art(c);
+        }
+    if (have)
+        squiggle_phase ^= 1;
+}
 static void restore_wallpaper(void) {
     const char *home = getenv("HOME");
     char path[4096];
@@ -298,7 +334,7 @@ static int count(void) {
     return n;
 }
 static const char *kmenu[] = {"Settings", "Keys", "Extras", "Add to dock...", "Restart K", "Exit K"};
-static const char *extras[] = {"Cards", "Calculator", "Windows"};
+static const char *extras[] = {"Cards", "Calculator", "Windows", "GreenBox"};
 static const char *additems[] = {"Terminal", "Files", "Clock", "Notes", "Calculator", "Cards"};
 static const char *addprograms[] = {"k-terminal", "k-files", "k-clock", "k-notes", "xcalc", "k-cards"};
 static const char *edits[] = {"Undo", "Cut", "Copy", "Paste", "Select All"};
@@ -307,7 +343,7 @@ static void show(int kind, int start) {
     panel = kind;
     int w = 210, h = 5 * 17 + 4, x = 44, y;
     if (kind == KMENU || kind == ADD) h = 106;
-    if (kind == EXTRAS) h = 55;
+    if (kind == EXTRAS) h = 72;
     if (kind == SETTINGS) {
         w = 284;
         h = 320;
@@ -373,7 +409,7 @@ static void show(int kind, int start) {
             label(7, h - 17, w - 6, count() > (h - 21) / 17 ? "More..." : "+ New", 0, 0);
         } else if (kind == KMENU || kind == EXTRAS || kind == ADD) {
             const char **items = kind == KMENU ? kmenu : kind == EXTRAS ? extras : additems;
-            for (int i = 0; i < (kind == EXTRAS ? 3 : 6); i++) {
+            for (int i = 0; i < (kind == EXTRAS ? 4 : 6); i++) {
                 if(kind==ADD && (dock_extra & (1<<i))) label(7,4+i*17,22,"+",0,0);
                 label(kind==ADD?23:7, 4 + i * 17, w - 6, items[i], 0, 0);
             }
@@ -486,9 +522,10 @@ static void click(XButtonEvent e) {
         }
         if (panel == EXTRAS) {
             dismiss();
-            if (i == 0) run_app("k-cards");
+            if (i == 0) toggle_app("k-cards", "Cards");
             if (i == 1) run_app("xcalc");
             if (i == 2) show(LIST, 0);
+            if (i == 3) toggle_app("greenbox", "Newton");
             return;
         }
         if (panel == ADD && i >= 0 && i < 6) {
@@ -611,13 +648,13 @@ static void click(XButtonEvent e) {
         if (e.button == Button3)
             show(KMENU, 0);
         else if (x < 54)
-            run_app("k-terminal");
+            toggle_app("k-terminal", "Terminal");
         else if (x < 103)
-            run_app("k-files");
+            toggle_app("k-files", "Files");
         else if (x < 150)
-            run_app("k-clock");
+            toggle_app("k-clock", "Clock");
         else if (x < 202)
-            run_app("k-notes");
+            toggle_app("k-notes", "Notes");
         else if (W >= 560 && x < 252)
             run_app("xcalc");
         else if (W >= 560 && x < 302)
@@ -626,7 +663,7 @@ static void click(XButtonEvent e) {
         else if (x < task_start()) {
             int slot=(x-extra_start())/50;
             for(int id=0;id<6;id++) if(dock_extra & (1<<id)) {
-                if(!slot--) { run_app(addprograms[id]);break; }
+                if(!slot--) { toggle_app(addprograms[id], additems[id]);break; }
             }
         }
         else if (x >= W - 62)
@@ -743,6 +780,11 @@ static void handle(XEvent e) {
             e.xcrossing.mode == NotifyNormal)
             focus(c);
         break;
+    case Expose:
+        c = closebox_client(e.xexpose.window);
+        if (c && e.xexpose.count == 0)
+            draw_closebox(c->closebox);
+        break;
     case ButtonRelease:
         key_drag = 0;
         if (panel == KEYS && popup) XClearWindow(d,popup);
@@ -756,7 +798,11 @@ static void handle(XEvent e) {
         motion(e.xmotion);
         break;
     case ButtonPress:
-        if (frame_client(e.xbutton.window))
+        c = closebox_client(e.xbutton.window);
+        if (c) {
+            focus(c);
+            close_active();
+        } else if (frame_client(e.xbutton.window))
             frame_press(e.xbutton);
         else
             click(e.xbutton);
@@ -923,6 +969,8 @@ int main(int argc, char **argv) {
             minute = time(NULL) / 60;
             repaint();
         }
+        if (!reference)
+            animate_dialogs();
         XFlush(d);
         if (!done)
             poll(&fd, 1, 250);

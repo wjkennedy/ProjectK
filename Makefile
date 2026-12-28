@@ -14,7 +14,7 @@ regenerate-assets:
 	python3 icons.py
 	python3 font.py
 	python3 extract.py
-check: all desktop_test test 0.pgm check-ink
+check: all desktop_test test 0.pgm check-ink check-greenbox
 	sh check.sh --reference
 	python3 check-cards.py
 	python3 check-apps.py
@@ -62,3 +62,10 @@ check-ink:
 .PHONY: check-assist-mcp
 check-assist-mcp: all
 	python3 check-apps.py --mcp
+
+.PHONY: check-greenbox
+check-greenbox:
+	@set -eu; out=$$(K_NEWTON_BIN=/bin/echo K_GREENBOX_STATE=$$(mktemp -d) ./greenbox --headless 1); \
+	case "$$out" in *"--display 480x320"*"--store "*"--headless 1") ;; \
+	*) echo "greenbox launcher argument test failed: $$out" >&2; exit 1 ;; esac
+	@echo "GreenBox launcher argument and store-path check passed"

@@ -76,13 +76,34 @@ static void workspace(unsigned long n, Client *move) {
 static int clamp(int value, int lo, int hi) { return value > hi ? hi : value < lo ? lo : value; }
 static int edge(Client *c) { return c->full ? 0 : c->dialog ? 6 : c->floating ? 4 : 0; }
 static int topedge(Client *c) { return c->floating && !c->full && !c->dialog ? 20 : edge(c); }
+static int bottomedge(Client *c) { return edge(c); }
+static void draw_closebox(Window box) {
+    XSetWindowBackground(d, box, gray[15]);
+    XClearWindow(d, box);
+    XSetForeground(d, gc, gray[0]);
+    XDrawRectangle(d, box, gc, 1, 1, 10, 10);
+    XDrawLine(d, box, gc, 3, 3, 9, 9);
+    XDrawLine(d, box, gc, 9, 3, 3, 9);
+}
 static void frame_art(Client *c) {
     if (c->full || (!c->floating && !c->dialog))
         return;
-    int w = c->w + 2 * edge(c), h = c->h + edge(c) + topedge(c);
+    int w = c->w + 2 * edge(c), h = c->h + bottomedge(c) + topedge(c);
     canvas = XCreatePixmap(d, root, w, h, DefaultDepth(d, DefaultScreen(d)));
     rect(0, 0, w, h, 0);
     rect(2, 2, w - 4, h - 4, 9);
+    if (c->dialog) {
+        for (int x = 7; x < w - 7; x += 8) {
+            int n = ((x / 8) + squiggle_phase) & 1;
+            rect(x, n ? 0 : 1, 4, 2, 0);
+            rect(x, h - (n ? 2 : 3), 4, 2, 0);
+        }
+        for (int y = 7; y < h - 7; y += 8) {
+            int n = ((y / 8) + squiggle_phase) & 1;
+            rect(n ? 0 : 1, y, 2, 4, 0);
+            rect(w - (n ? 2 : 3), y, 2, 4, 0);
+        }
+    }
     if (!c->dialog) {
         int bg = c == active ? 0 : 15;
         rect(2, 2, w - 4, 17, bg);
@@ -101,8 +122,10 @@ static void frame_art(Client *c) {
 }
 static void configure(Client *c) {
     int b = edge(c), t = topedge(c);
-    XMoveResizeWindow(d, c->frame, c->x - b, c->y - t, c->w + 2 * b, c->h + b + t);
+    XMoveResizeWindow(d, c->frame, c->x - b, c->y - t, c->w + 2 * b, c->h + bottomedge(c) + t);
     XMoveResizeWindow(d, c->win, b, t, c->w, c->h);
+    if (c->closebox)
+        XMoveWindow(d, c->closebox, b + c->w - 16, t + c->h - 15);
     frame_art(c);
     XEvent e = {0};
     e.xconfigure = (XConfigureEvent){.type = ConfigureNotify,
@@ -161,6 +184,18 @@ static void layout(Client *c, int w, int h) {
     }
     configure(c);
 }
+static void present_from_bottom(Client *c) {
+    if (reference || (!c->floating && !c->dialog) || c->full)
+        return;
+    int final_y = c->y - topedge(c);
+    int start_y = bottom();
+    for (int step = 1; step <= 6; step++) {
+        int y = start_y + (final_y - start_y) * step / 6;
+        XMoveWindow(d, c->frame, c->x - edge(c), y);
+        XFlush(d);
+        usleep(12000);
+    }
+}
 static void relayout(Client *c) {
     c->x = c->fx;
     c->y = c->fy;
@@ -208,6 +243,12 @@ static int resizing, sx, sy, ox, oy, ow, oh;
 static Client *frame_client(Window w) {
     for (Client *c = clients; c; c = c->next)
         if (c->frame == w)
+            return c;
+    return NULL;
+}
+static Client *closebox_client(Window w) {
+    for (Client *c = clients; c; c = c->next)
+        if (c->closebox == w)
             return c;
     return NULL;
 }
@@ -269,6 +310,11 @@ static void frame_press(XButtonEvent e) {
             toggle_float(c);
             return;
         }
+    }
+    if (!alt && (c->floating || c->dialog) && e.y >= topedge(c) + c->h &&
+        e.x >= c->w + 2 * edge(c) - 22) {
+        close_active();
+        return;
     }
     if (c->full)
         return;
