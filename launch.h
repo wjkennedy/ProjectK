@@ -2,7 +2,7 @@
 #include <mach-o/dyld.h>
 #endif
 static const char *sibling_program(const char *program, char path[4096]) {
-    if (!strncmp(program, "k-", 2)) {
+    if (!strncmp(program, "k-", 2) || !strcmp(program, "greenbox")) {
 #ifdef __APPLE__
         uint32_t len = 4096;
         if (_NSGetExecutablePath(path, &len))
@@ -22,7 +22,7 @@ static const char *sibling_program(const char *program, char path[4096]) {
     return program;
 }
 // Resolve the executable before changing directory. No shell interpolation.
-static void spawn_program(const char *program, const char *arg, const char *cwd, int xfd) {
+static void spawn_program_args(const char *program, const char *arg, const char *second, const char *cwd, int xfd) {
     pid_t child = fork();
     if (child < 0) {
         perror("fork");
@@ -42,7 +42,11 @@ static void spawn_program(const char *program, const char *arg, const char *cwd,
         perror(cwd);
         _exit(126);
     }
-    execlp(program, program, arg, (char *)NULL);
+    execlp(program, program, arg, second, (char *)NULL);
     perror(program);
     _exit(127);
+}
+
+static void spawn_program(const char *program, const char *arg, const char *cwd, int xfd) {
+    spawn_program_args(program, arg, NULL, cwd, xfd);
 }

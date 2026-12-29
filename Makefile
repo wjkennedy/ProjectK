@@ -2,7 +2,7 @@ export PKG_CONFIG_PATH := /opt/X11/lib/pkgconfig:$(PKG_CONFIG_PATH)
 CPPFLAGS += $(shell PKG_CONFIG_PATH="$(PKG_CONFIG_PATH)" pkg-config --cflags x11 xtst xinerama)
 CFLAGS += -std=c11 -O2 -Wall -Wextra -Wpedantic
 LDLIBS += $(shell PKG_CONFIG_PATH="$(PKG_CONFIG_PATH)" pkg-config --libs x11 xtst xinerama)
-APPS = k-cards k-background k-clock k-terminal k-files k-notes
+APPS = k-packages k-cards k-background k-clock k-terminal k-files k-notes
 all: ematewm $(APPS)
 .PHONY: all
 ematewm: root_background.h ematewm.c launch.h draw.h paint.h monitors.h desktop.h icons.h pointer.h windows.h font.h sprites.h
@@ -32,7 +32,7 @@ k-notes: apps/notes.c apps/assist.h apps/note_selection.h apps/scrub.h apps/enot
 	$(CC) $(CPPFLAGS) $(APPFLAGS) $(CFLAGS) -o $@ apps/notes.c recognition/ink.c recognition/shape.c $(LDLIBS) -lm
 k-files: apps/assist.h apps/package_drag.h apps/xdnd.h
 k-cards: apps/card_drop.h apps/xdnd.h apps/card_image.h apps/card_install.h
-k-clock k-files k-cards: k-%: apps/%.c $(APPDEPS)
+k-clock k-files k-cards k-packages: k-%: apps/%.c $(APPDEPS)
 	$(CC) $(CPPFLAGS) $(APPFLAGS) $(CFLAGS) -o $@ $< $(LDLIBS) -lm
 
 VT = third_party/libvterm

@@ -72,7 +72,14 @@ def test():
     def tree():
         return sp.check_output(['xwininfo','-root','-tree'],text=True)
     def named(title):
-        wait_for(lambda:'"'+title in tree())
+        def settled():
+            before = next((line for line in tree().splitlines() if '"'+title in line), None)
+            if not before:
+                return False
+            # The WM maps and slides the frame before it hands input to the client.
+            time.sleep(.12)
+            return before in tree().splitlines()
+        wait_for(settled)
     def shot(name):
         if capture:
             raw=sp.check_output(['xwd','-root','-silent'])
@@ -126,7 +133,8 @@ def test():
         assert Path('request.txt').read_bytes()==phrase.encode()
         output=Path('reply').read_text()
         assert f'notes   /   {len(phrase)} bytes' in output
-        assert 'PASS   7 tool calls   /   8 words' in output
+        assert 'PASS   7 recursive calls + config   /   8 words' in output
+        assert 'CONFIG read' in output
         assert output.count('2 words')==4 and output.count('4 words')==2
         assert 'matches byte for byte' in output
         time.sleep(.35)

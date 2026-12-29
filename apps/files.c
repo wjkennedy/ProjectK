@@ -32,6 +32,9 @@ enum Action {
     PASTE,
     LOCATION,
     ASSIST,
+    PACKAGES,
+    INSTALL_PKG,
+    REMOVE_PKG,
     NO_ACTION
 };
 typedef struct {
@@ -290,8 +293,15 @@ static void commit(void) {
     visit(folder, field);
 }
 static int quitting, context_open, context_x, context_y;
-static const char *context_items[]={"Open","Copy","Rename","Paste","New folder","Assist"};
-static const enum Action context_actions[]={OPEN,COPY,RENAME,PASTE,CREATE,ASSIST};
+static const char *context_items[] = {
+    "Open", "Copy", "Rename", "Paste", "New folder", "Assist",
+    "GreenBox packages", "Install in GreenBox", "Remove from GreenBox"
+};
+static const enum Action context_actions[] = {
+    OPEN, COPY, RENAME, PASTE, CREATE, ASSIST, PACKAGES, INSTALL_PKG, REMOVE_PKG
+};
+static int context_rows;
+enum { MENU_WIDTH = 170 };
 static int64_t now_ms(void) {
     struct timespec t;
     clock_gettime(CLOCK_MONOTONIC,&t);
@@ -305,7 +315,8 @@ static void action(enum Action op) {
     char path[PATH_MAX];
     status[0] = 0;
     last_click = 0;
-    if (op == OPEN || op == BACKGROUND || op == RENAME || op == COPY || op == ASSIST) {
+    if (op == OPEN || op == BACKGROUND || op == RENAME || op == COPY || op == ASSIST ||
+        op == INSTALL_PKG || op == REMOVE_PKG) {
         if (!e) {
             say("Select an item first");
             return;
@@ -314,6 +325,14 @@ static void action(enum Action op) {
             return;
     }
     switch (op) {
+    case PACKAGES:
+        app_launch("k-packages", NULL, folder);
+        break;
+    case INSTALL_PKG:
+    case REMOVE_PKG:
+        spawn_program_args("k-packages", op == INSTALL_PKG ? "--install" : "--remove",
+                           path, folder, ConnectionNumber(d));
+        break;
     case ASSIST: {
         char text[PATH_MAX+256];
         snprintf(text,sizeof text,"Selected path\n%s\n\nType\n%s\n\nSize\n%lld bytes\n",path,
@@ -371,6 +390,8 @@ static void action(enum Action op) {
             app_launch("k-notes", path, folder);
         else if (ext && !strcasecmp(ext, ".ata"))
             app_launch("k-cards", path, folder);
+        else if (ext && !strcasecmp(ext, ".pkg"))
+            app_launch("greenbox", path, folder);
 #ifdef __APPLE__
         else
             app_launch("/usr/bin/open", path, folder);
@@ -487,6 +508,7 @@ static void paint(void) {
     tool(&x, 23, "Hidden", HIDDEN);
     tool(&x, 23, "Refresh", RELOAD);
     tool(&x, 23, "Background", BACKGROUND);
+    tool(&x, 23, "GreenBox", PACKAGES);
     rect(0, 46, W, 17, 0);
     column(26, size_col(), "Name", 0);
     column(size_col(), date_col(), "Size", 1);
@@ -559,8 +581,8 @@ static void paint(void) {
         button(W - 51, H - 22, 48, "Cancel");
     }
     if(context_open) {
-        box(context_x,context_y,140,126,15);
-        for(int i=0;i<6;i++) label(context_x+8,context_y+6+i*20,context_x+135,context_items[i],0,0);
+        box(context_x,context_y,MENU_WIDTH,6+context_rows*20,15);
+        for(int i=0;i<context_rows;i++) label(context_x+8,context_y+6+i*20,context_x+MENU_WIDTH-4,context_items[i],0,0);
     }
     app_present();
 }
@@ -573,8 +595,8 @@ static void mouse(XButtonEvent b) {
     int x = b.x, y = b.y;
     if(context_open) {
         context_open=0;
-        if(b.button==Button1 && x>=context_x && x<context_x+140 &&
-           y>=context_y+3 && y<context_y+123) action(context_actions[(y-context_y-3)/20]);
+        if(b.button==Button1 && x>=context_x && x<context_x+MENU_WIDTH &&
+           y>=context_y+3 && y<context_y+3+20*context_rows) action(context_actions[(y-context_y-3)/20]);
         return;
     }
     if(b.button==Button3 && prompt==NO_ACTION) {
@@ -583,8 +605,12 @@ static void mouse(XButtonEvent b) {
             if(row<count) select_row(row);
         }
         if(choice()) {
-            context_x=x<W-140?x:W-140;
-            context_y=y<H-126?y:H-126;
+            Entry *entry = choice();
+            const char *ext = strrchr(entry->name, '.');
+            context_rows = entry->regular && ext && !strcasecmp(ext, ".pkg") ? 9 : 6;
+            int height = 6 + context_rows * 20;
+            context_x=x<W-MENU_WIDTH?x:W-MENU_WIDTH;
+            context_y=y<H-height?y:H-height;
             if(context_x<0) context_x=0;
             if(context_y<0) context_y=0;
             context_open=1;

@@ -2,9 +2,7 @@
 
 A stacking Xlib window manager with eMate-inspired controls. The desktop fills the X screen and follows root size changes. Applications open in separate floating windows by default. The root is a plain gray desktop. The menu and dock are separate X11 windows. Maximized clients respect the space they reserve, and fullscreen clients hide them until you exit fullscreen.
 
-The [GreenBox integration plan](greenbox.md) uses the reconstructed Newton
-runtime as a managed X11 client first, with a later path to embedded and
-multi-surface Newton applications.
+GreenBox opens installed Newton applications in individual X11 windows. K Files installs packages and browses the active Newton store. [Build and use GreenBox](greenbox.md).
 
 ![A 1280×800 desktop with all four native applications](session.png)
 
@@ -16,11 +14,11 @@ The Xlib applications install alongside the manager in `~/.local/bin`. The exist
 | --- | --- |
 | `k-clock` | [Analog and digital clock, alarm, timer and stopwatch](apps/clock.md). Leave Clock open for alerts. |
 | `k-terminal` | Interactive shell on a PTY using [libvterm 0.3.3](third_party/libvterm/README.md). Scroll with the wheel or Shift+Page Up/Down. Drag to select, Ctrl+Shift+C/V to copy and paste. Pasted line breaks become spaces. Click **Minico** to cycle bitmap sizes when the [local font](#minico) is installed. |
-| `k-files [directory]` | Double-click to open. Ctrl+L enters a path, Ctrl+N creates a folder, F2 renames, Ctrl+C/V copies a file. Right-click an item for Open, Copy, Rename, Paste, New folder, and Assist. Terminal opens a shell in the current folder. Select an image and press Ctrl+B to preview it. |
+| `k-files [directory]` | Double-click to open. Ctrl+L enters a path, Ctrl+N creates a folder, F2 renames, Ctrl+C/V copies a file. Right-click an item for Open, Copy, Rename, Paste, New folder, and Assist. Right-click a Newton .pkg to install or remove it. GreenBox opens the installed-package registry. Terminal opens a shell in the current folder. Select an image and press Ctrl+B to preview it. |
 | `k-notes [file.enote]` | Choose Shapes (Ctrl+G) for fitted SVG. [Markdown notes, scribble erase and Assist](apps/notes.md). Right-drag for precise erasing. Ctrl+Z undoes, Ctrl+S saves, Ctrl+Shift+S saves a named copy. Text and ink autosave together in `~/K Notes` after 400 ms of idle time or at a stroke boundary after two seconds of continuous writing. Leaving the window or closing it also saves changes. Open from Files or use Ctrl+O. Text uses printable ASCII. |
 | `k-cards [image.ata]` | [Create, inspect and repack Newton ATA card images](apps/cards.md). Double-click an .ata image in Files, select a store, then drop trusted Newton packages onto Cards. |
 | `k-background [image]` | Open the background panel. Also available under Preferences and from Files. |
-| `greenbox [options]` | Launch the reconstructed Newton runtime as a managed K client. Set `K_NEWTON_BIN` to its executable and use `K_GREENBOX_STORE` to choose the persistent store. |
+| `greenbox [options]` | Open a Newton app by symbol or .pkg, or use --install, --list, --open-name and --remove-name. K_GREENBOX_STORE selects the persistent store. |
 
 ## Minico
 

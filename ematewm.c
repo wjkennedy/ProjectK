@@ -334,7 +334,7 @@ static int count(void) {
     return n;
 }
 static const char *kmenu[] = {"Settings", "Keys", "Extras", "Add to dock...", "Restart K", "Exit K"};
-static const char *extras[] = {"Cards", "Calculator", "Windows", "GreenBox"};
+static const char *extras[] = {"Cards", "Calculator", "Windows", "Newton Calculator", "Newton Dates", "Newton Names"};
 static const char *additems[] = {"Terminal", "Files", "Clock", "Notes", "Calculator", "Cards"};
 static const char *addprograms[] = {"k-terminal", "k-files", "k-clock", "k-notes", "xcalc", "k-cards"};
 static const char *edits[] = {"Undo", "Cut", "Copy", "Paste", "Select All"};
@@ -343,7 +343,7 @@ static void show(int kind, int start) {
     panel = kind;
     int w = 210, h = 5 * 17 + 4, x = 44, y;
     if (kind == KMENU || kind == ADD) h = 106;
-    if (kind == EXTRAS) h = 72;
+    if (kind == EXTRAS) h = 106;
     if (kind == SETTINGS) {
         w = 284;
         h = 320;
@@ -409,7 +409,7 @@ static void show(int kind, int start) {
             label(7, h - 17, w - 6, count() > (h - 21) / 17 ? "More..." : "+ New", 0, 0);
         } else if (kind == KMENU || kind == EXTRAS || kind == ADD) {
             const char **items = kind == KMENU ? kmenu : kind == EXTRAS ? extras : additems;
-            for (int i = 0; i < (kind == EXTRAS ? 4 : 6); i++) {
+            for (int i = 0; i < 6; i++) {
                 if(kind==ADD && (dock_extra & (1<<i))) label(7,4+i*17,22,"+",0,0);
                 label(kind==ADD?23:7, 4 + i * 17, w - 6, items[i], 0, 0);
             }
@@ -525,7 +525,10 @@ static void click(XButtonEvent e) {
             if (i == 0) toggle_app("k-cards", "Cards");
             if (i == 1) run_app("xcalc");
             if (i == 2) show(LIST, 0);
-            if (i == 3) toggle_app("greenbox", "Newton");
+            if (i >= 3 && i < 6) {
+                const char *symbols[] = {"calculator", "calendar", "cardfile"};
+                spawn_program("greenbox", symbols[i - 3], NULL, ConnectionNumber(d));
+            }
             return;
         }
         if (panel == ADD && i >= 0 && i < 6) {
