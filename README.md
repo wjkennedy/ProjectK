@@ -8,7 +8,7 @@ GreenBox opens installed Newton applications in individual X11 windows. K Files 
 
 ## Demo and Debian build
 
-Run `sh demo.sh --windowed` for a nested Project K desktop with Files, K Cards, a disposable mastered card, and GreenBox Calculator. The demo keeps its store and card image in a temporary directory and cleans them up when the nested desktop exits. `sh demo.sh --reference` keeps the smaller reference display.
+Run `sh demo.sh --windowed` for a nested Project K desktop with Files, K Cards, GreenBox Calculator, and the GreenBox package browser. The demo copies `~/Code/Newton/GamesCard.pccard` into a temporary directory and mounts that copy. Set `K_DEMO_CARD` to use another PC card image. If no card image exists, the demo formats a fresh flash card and opens the package browser on its internal store, which contains the RPN calculator fixture. The separate K Cards window shows a raw ATA image for card mastering. The temporary stores and images are removed when the nested desktop exits. `sh demo.sh --reference` keeps the smaller reference display.
 
 From the `wm` directory, build the Debian container with the local `newton-re-reference` checkout and run its Xvfb smoke check.
 
@@ -17,7 +17,7 @@ docker build --build-context newton=../../newton-re-reference -f container/Docke
 docker run --rm project-k-debian
 ```
 
-The container compiles the Xlib apps and GreenBox host from source. Its smoke run creates and inspects a raw K Cards ATA image, prepares a PC card container, starts GreenBox and Project K, and checks their X11 windows. This image is for build and runtime testing ahead of packaging.
+The container compiles the Xlib apps and GreenBox host from source. Its smoke run creates and inspects a raw K Cards ATA image, formats a separate flash PC card, mounts it in GreenBox, installs a package in the internal store, and checks the package browser and X11 windows. This image is for build and runtime testing ahead of packaging.
 
 ## Applications
 
