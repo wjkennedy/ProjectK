@@ -78,12 +78,14 @@ static int edge(Client *c) { return c->full ? 0 : c->dialog ? 6 : c->floating ? 
 static int topedge(Client *c) { return c->floating && !c->full && !c->dialog ? 20 : edge(c); }
 static int bottomedge(Client *c) { return edge(c); }
 static void draw_closebox(Window box) {
-    XSetWindowBackground(d, box, gray[15]);
+    Pixmap previous = canvas;
+    canvas = XCreatePixmap(d, box, closebox.w, closebox.h,
+                           DefaultDepth(d, DefaultScreen(d)));
+    stamp(closebox, 0, 0);
+    XSetWindowBackgroundPixmap(d, box, canvas);
     XClearWindow(d, box);
-    XSetForeground(d, gc, gray[0]);
-    XDrawRectangle(d, box, gc, 1, 1, 10, 10);
-    XDrawLine(d, box, gc, 3, 3, 9, 9);
-    XDrawLine(d, box, gc, 9, 3, 3, 9);
+    XFreePixmap(d, canvas);
+    canvas = previous;
 }
 static void frame_art(Client *c) {
     if (c->full || (!c->floating && !c->dialog))
@@ -125,7 +127,7 @@ static void configure(Client *c) {
     XMoveResizeWindow(d, c->frame, c->x - b, c->y - t, c->w + 2 * b, c->h + bottomedge(c) + t);
     XMoveResizeWindow(d, c->win, b, t, c->w, c->h);
     if (c->closebox)
-        XMoveWindow(d, c->closebox, b + c->w - 16, t + c->h - 15);
+        XMoveWindow(d, c->closebox, b + c->w - closebox.w, t + c->h - closebox.h);
     frame_art(c);
     XEvent e = {0};
     e.xconfigure = (XConfigureEvent){.type = ConfigureNotify,
@@ -310,11 +312,6 @@ static void frame_press(XButtonEvent e) {
             toggle_float(c);
             return;
         }
-    }
-    if (!alt && (c->floating || c->dialog) && e.y >= topedge(c) + c->h &&
-        e.x >= c->w + 2 * edge(c) - 22) {
-        close_active();
-        return;
     }
     if (c->full)
         return;

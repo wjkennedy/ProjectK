@@ -24,6 +24,7 @@ static int W, H, reference, nested;
 
 typedef struct Client {
     Window win, frame, closebox;
+    int greenbox;
     int monitor, xephyr;
     int x, y, w, h, border, dialog, floating, hidden, full, placed, fx, fy, fw, fh;
     unsigned long order, desk;
@@ -184,6 +185,7 @@ static void manage(Window w) {
     XClassHint hint = {0};
     if (XGetClassHint(d, w, &hint)) {
         c->xephyr = hint.res_class && !strcmp(hint.res_class, "Xephyr");
+        c->greenbox = hint.res_class && !strcmp(hint.res_class, "GreenBox");
         XFree(hint.res_name);
         XFree(hint.res_class);
     }
@@ -221,8 +223,8 @@ static void manage(Window w) {
     XAddToSaveSet(d, w);
     XSetWindowBorderWidth(d, w, 0);
     XReparentWindow(d, w, c->frame, 0, 0);
-    if (!c->full && (c->floating || c->dialog)) {
-        c->closebox = XCreateSimpleWindow(d, c->frame, 0, 0, 12, 12, 0, gray[0], gray[15]);
+    if (!c->full && !c->greenbox && (c->floating || c->dialog)) {
+        c->closebox = XCreateSimpleWindow(d, c->frame, 0, 0, closebox.w, closebox.h, 0, gray[0], gray[15]);
         XSelectInput(d, c->closebox, ButtonPressMask | ExposureMask);
         draw_closebox(c->closebox);
     }
@@ -246,6 +248,7 @@ static void manage(Window w) {
     layout(c, a.width, a.height);
     XMapWindow(d, w);
     XMapWindow(d, c->frame);
+    if (c->closebox) XMapWindow(d, c->closebox);
     present_from_bottom(c);
     sync_state(c);
     c->next = clients;

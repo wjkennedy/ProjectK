@@ -6,6 +6,19 @@ GreenBox opens installed Newton applications in individual X11 windows. K Files 
 
 ![A 1280×800 desktop with all four native applications](session.png)
 
+## Demo and Debian build
+
+Run `sh demo.sh --windowed` for a nested Project K desktop with Files, K Cards, a disposable mastered card, and GreenBox Calculator. The demo keeps its store and card image in a temporary directory and cleans them up when the nested desktop exits. `sh demo.sh --reference` keeps the smaller reference display.
+
+From the `wm` directory, build the Debian container with the local `newton-re-reference` checkout and run its Xvfb smoke check.
+
+```sh
+docker build --build-context newton=../../newton-re-reference -f container/Dockerfile -t project-k-debian .
+docker run --rm project-k-debian
+```
+
+The container compiles the Xlib apps and GreenBox host from source. Its smoke run creates and inspects a raw K Cards ATA image, prepares a PC card container, starts GreenBox and Project K, and checks their X11 windows. This image is for build and runtime testing ahead of packaging.
+
 ## Applications
 
 The Xlib applications install alongside the manager in `~/.local/bin`. The existing `ematewm` executable and settings path are retained for compatibility. Press **K** in the top left for Preferences.

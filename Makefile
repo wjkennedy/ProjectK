@@ -1,4 +1,5 @@
 export PKG_CONFIG_PATH := /opt/X11/lib/pkgconfig:$(PKG_CONFIG_PATH)
+CPPFLAGS += -D_DEFAULT_SOURCE
 CPPFLAGS += $(shell PKG_CONFIG_PATH="$(PKG_CONFIG_PATH)" pkg-config --cflags x11 xtst xinerama)
 CFLAGS += -std=c11 -O2 -Wall -Wextra -Wpedantic
 LDLIBS += $(shell PKG_CONFIG_PATH="$(PKG_CONFIG_PATH)" pkg-config --libs x11 xtst xinerama)
