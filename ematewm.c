@@ -37,7 +37,7 @@ static unsigned long desk;
 static Atom protocols, del, take, state, netname, netactive, netlist;
 static volatile sig_atomic_t done;
 static const char *launcher = "k-terminal";
-enum { NONE, LIST, KEYS, EDIT, SETTINGS, KMENU, EXTRAS, ADD };
+enum { NONE, LIST, KEYS, EDIT, SETTINGS, GBSETTINGS, KMENU, EXTRAS, ADD };
 static int panel, shifted, caps, option, offset;
 static int restart_wm, key_drag, key_dx, key_dy, key_x, key_y, key_w, key_h;
 static int starting = 1, conflict;
@@ -347,9 +347,9 @@ static void show(int kind, int start) {
     int w = 210, h = 5 * 17 + 4, x = 44, y;
     if (kind == KMENU || kind == ADD) h = 106;
     if (kind == EXTRAS) h = 106;
-    if (kind == SETTINGS) {
+    if (kind == SETTINGS || kind == GBSETTINGS) {
         w = 284;
-        h = 320;
+        h = kind == SETTINGS ? 320 : 202;
     }
     if (kind == KEYS) {
         w = keyboard.w;
@@ -383,13 +383,15 @@ static void show(int kind, int start) {
         if (y + h > H)
             y = H - h;
     }
-    if (kind == SETTINGS) {
+    if (kind == SETTINGS || kind == GBSETTINGS) {
         x = (W - w) / 2;
         y = bottom() - worktop() >= h ? worktop() + (bottom() - worktop() - h) / 2 : (H - h) / 2;
     }
     canvas = XCreatePixmap(d, root, w, h, DefaultDepth(d, DefaultScreen(d)));
     if (kind == SETTINGS)
         settings_panel();
+    else if (kind == GBSETTINGS)
+        greenbox_settings_panel();
     else if (kind == KEYS)
         stamp(keyboard, 0, 0);
     else {
@@ -426,7 +428,7 @@ static void show(int kind, int start) {
                           InputOutput, CopyFromParent,
                           CWOverrideRedirect | CWBackPixmap | CWEventMask, &attr);
     XFreePixmap(d, canvas);
-    XStoreName(d,popup,kind==KMENU?"K Menu":kind==EXTRAS?"Extras":kind==ADD?"Dock items":kind==SETTINGS?"Settings":kind==KEYS?"Keys":"K panel");
+    XStoreName(d,popup,kind==KMENU?"K Menu":kind==EXTRAS?"Extras":kind==ADD?"Dock items":kind==SETTINGS?"Settings":kind==GBSETTINGS?"GreenBox Settings":kind==KEYS?"Keys":"K panel");
     XMapRaised(d, popup);
 }
 static int have_xtest;
@@ -541,6 +543,14 @@ static void click(XButtonEvent e) {
             repaint();
             return;
         }
+        if (panel == GBSETTINGS) {
+            if (y >= 36 && y < 166 && x >= 15 && x < 270) {
+                greenbox_size = (y - 36) / 22;
+                save_greenbox_display();
+                show(GBSETTINGS, 0);
+            } else if (y >= 181 && x >= 219) show(SETTINGS, 0);
+            return;
+        }
         if (panel == SETTINGS) {
             if ((y>=224 && y<243) || (y>=266 && y<280) || (y>=300 && y<312 && x>=15 && x<263)) {
                 unsigned long colors[]={0xffd0d0,0xffdca0,0xffffa0,0xd0ff90,0xa0ffb0,0x80ffe0,
@@ -562,7 +572,11 @@ static void click(XButtonEvent e) {
                 }
                 tint_root();save_settings();repaint();show(SETTINGS,0);return;
             }
-            if (y >= 175 && y < 194 && x >= 90 && x < 202 && !save_failed) {
+            if (y >= 175 && y < 194 && x >= 169 && x < 235) {
+                show(GBSETTINGS, 0);
+                return;
+            }
+            if (y >= 175 && y < 194 && x >= 83 && x < 165 && !save_failed) {
                 dismiss();
                 run_app("k-background");
                 return;
@@ -573,7 +587,7 @@ static void click(XButtonEvent e) {
                 memset(prefs, 0, sizeof prefs);
                 prefs[DOCK] = prefs[DOCK_TOP] = prefs[FLOAT] = 1;
             } else {
-                if (y >= 174 && x >= 215)
+                if (y >= 174 && x >= 239)
                     dismiss();
                 return;
             }

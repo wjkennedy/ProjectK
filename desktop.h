@@ -11,7 +11,36 @@ static char settings_path[4096];
 static int save_failed;
 static int dock_extra;
 static Cursor cursor;
+static const char *greenbox_sizes[] = {"480x320", "640x480", "800x600", "1024x768", "1280x800", "1280x1024"};
+static int greenbox_size = 3, greenbox_save_failed;
+static char greenbox_size_path[4096];
 enum { bar_height = 22, dock_height = 54 };
+static void load_greenbox_display(void) {
+    const char *home = getenv("HOME");
+    if (home) snprintf(greenbox_size_path, sizeof greenbox_size_path,
+                       "%s/.project-k-greenbox-display", home);
+    if (!greenbox_size_path[0]) return;
+    FILE *f = fopen(greenbox_size_path, "r");
+    if (!f) return;
+    char value[32];
+    if (fscanf(f, "%31s", value) == 1)
+        for (int i = 0; i < 6; i++)
+            if (!strcmp(value, greenbox_sizes[i])) greenbox_size = i;
+    fclose(f);
+}
+static void save_greenbox_display(void) {
+    greenbox_save_failed = 1;
+    if (!greenbox_size_path[0]) return;
+    char tmp[4120];
+    snprintf(tmp, sizeof tmp, "%s.XXXXXX", greenbox_size_path);
+    int fd = mkstemp(tmp);
+    if (fd < 0) return;
+    FILE *f = fdopen(fd, "w");
+    if (!f) { close(fd); unlink(tmp); return; }
+    int bad = fprintf(f, "%s\n", greenbox_sizes[greenbox_size]) < 0;
+    if (fclose(f) || bad || rename(tmp, greenbox_size_path)) unlink(tmp);
+    else greenbox_save_failed = 0;
+}
 static Window dock, bar;
 static int worktop(void) {
     if (reference)
@@ -25,6 +54,7 @@ static int bottom(void) {
 }
 
 static void load_settings(void) {
+    load_greenbox_display();
     if (reference) {
         prefs[DOCK] = prefs[FLOAT] = 0;
         return;
@@ -127,8 +157,24 @@ static void settings_panel(void) {
     if (save_failed)
         label(86, 178, 210, "Save failed", 1, 0);
     else
-        button(90, 175, 112, "Background");
-    button(218, 175, 50, "Done");
+        button(83, 175, 82, "Background");
+    button(169, 175, 66, "GreenBox");
+    button(239, 175, 35, "Done");
+}
+static void greenbox_settings_panel(void) {
+    box(0, 0, 284, 202, 9);
+    rect(6, 6, 272, 190, 15);
+    label(15, 13, 265, "GreenBox display", 0, 0);
+    rect(154, 18, 112, 3, 0);
+    for (int i = 0; i < 6; i++) {
+        int y = 36 + 22*i;
+        rect(17, y, 13, 13, 0);
+        rect(19, y+2, 9, 9, i == greenbox_size ? 0 : 15);
+        label(40, y, 268, greenbox_sizes[i], 0, 0);
+    }
+    label(15, 170, 266, greenbox_save_failed ? "Could not save display size" :
+          "Used when GreenBox next starts", 0, 0);
+    button(219, 181, 50, "Done");
 }
 
 static void dock_icon(int x, Sprite s, const char *name) {

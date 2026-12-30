@@ -72,7 +72,7 @@ Build with C11, make, pkg-config, Xlib, libXinerama and libXtst. Run `make` to b
 
 The dock is directly below the menu bar by default. If hidden, click **Show dock** at the top right or press **Alt+D**. Clear **Dock at top** to place it along the bottom. The first four buttons launch Terminal, Files, Clock and Notes. Wide displays also have xcalc and Windows. Cards appears at 640 pixels and above. Click a task to raise or restore it, or click the active one to minimize it. Windows lists all workspaces, including overflow tasks. A dash beside the workspace number means minimized.
 
-**Settings** (Alt+P) controls dock visibility and position, clock, pointer size, initial window mode and pointer focus. If a prior session saved the filled-window preference, turn on **Open in floating windows** or choose **Defaults**. Changes save immediately in `~/.ematewmrc`. Defaults resets all six. Use `./demo.sh --reference` for the original Notes capture with fixed clock and no saved preferences.
+**Settings** (Alt+P) controls dock visibility and position, clock, pointer size, initial window mode and pointer focus. **GreenBox** selects the Newton guest display size for the next GreenBox session, including 1024×768. If a prior session saved the filled-window preference, turn on **Open in floating windows** or choose **Defaults**. Desktop changes save immediately in `~/.ematewmrc`. Defaults resets the six desktop switches. Use `./demo.sh --reference` for the original Notes capture with fixed clock and no saved preferences.
 
 ![Preferences](settings.png)
 
