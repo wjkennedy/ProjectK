@@ -119,7 +119,7 @@ application launchers, with as many shown as the display can accommodate.
 These choices persist between sessions.
 
 Drag Keys by the white handle across its top edge. Keys invert while pressed.
-Settings offers White, Green and Indiglo backlights, preset swatches, and RGB
+Settings offers White and Indiglo backlights, preset swatches, and RGB
 controls for a custom tint. The palette affects native K window and application
 drawing and the root desktop, including applied dithered bitmaps. Changing
 the backlight recolors the original grayscale raster without changing the image

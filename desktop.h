@@ -1,5 +1,7 @@
 #include "icons.h"
 #include "pointer.h"
+#include <X11/Xresource.h>
+#include <strings.h>
 
 static const char *pref_names[] = {"Show dock",
                                    "Dock at top",
@@ -14,6 +16,58 @@ static Cursor cursor;
 static const char *greenbox_sizes[] = {"480x320", "640x480", "800x600", "1024x768", "1280x800", "1280x1024"};
 static int greenbox_size = 3, greenbox_save_failed;
 static char greenbox_size_path[4096];
+static int xresource_loaded;
+
+static const char *xresource_value(XrmDatabase db, const char *name, const char *class_name,
+                                   XrmValue *value) {
+    char *type = NULL;
+    if (!db || !XrmGetResource(db, name, class_name, &type, value) || !value->addr)
+        return NULL;
+    return value->addr;
+}
+static int xresource_bool(const char *value, int fallback) {
+    if (!value) return fallback;
+    return !strcasecmp(value, "true") || !strcasecmp(value, "yes") || !strcmp(value, "1") ||
+           !strcasecmp(value, "on");
+}
+static void load_xresources(void) {
+    XrmInitialize();
+    const char *raw = XResourceManagerString(d);
+    if (!raw) return;
+    XrmDatabase db = XrmGetStringDatabase(raw);
+    if (!db) return;
+    XrmValue value;
+    const char *v;
+#define XR_BOOL(field, lower, upper) \
+    do { v = xresource_value(db, "projectK." lower, "ProjectK." upper, &value); \
+         if (v) prefs[field] = xresource_bool(v, prefs[field]); } while (0)
+    XR_BOOL(DOCK, "dock", "Dock");
+    XR_BOOL(DOCK_TOP, "dockTop", "DockTop");
+    XR_BOOL(MILITARY, "militaryClock", "MilitaryClock");
+    XR_BOOL(LARGE, "largePointer", "LargePointer");
+    XR_BOOL(FLOAT, "floatingWindows", "FloatingWindows");
+    XR_BOOL(FOLLOW, "focusFollowsPointer", "FocusFollowsPointer");
+#undef XR_BOOL
+    v = xresource_value(db, "projectK.dockExtra", "ProjectK.DockExtra", &value);
+    if (v) {
+        char *end = NULL;
+        unsigned long n = strtoul(v, &end, 0);
+        if (end && end != v && n <= 63) dock_extra = (int)n;
+    }
+    v = xresource_value(db, "projectK.tint", "ProjectK.Tint", &value);
+    if (!v) v = xresource_value(db, "projectK.backlight", "ProjectK.Backlight", &value);
+    if (v) {
+        unsigned long rgb = 0;
+        if (sscanf(v, "#%lx", &rgb) == 1 || sscanf(v, "%lx", &rgb) == 1)
+            if (rgb <= 0xffffff) palette(rgb);
+    }
+    v = xresource_value(db, "projectK.greenboxSize", "ProjectK.GreenboxSize", &value);
+    if (v)
+        for (int i = 0; i < 6; i++)
+            if (!strcasecmp(v, greenbox_sizes[i])) greenbox_size = i;
+    xresource_loaded = 1;
+    XrmDestroyDatabase(db);
+}
 enum { bar_height = 22, dock_height = 54 };
 static void load_greenbox_display(void) {
     const char *home = getenv("HOME");
@@ -63,11 +117,14 @@ static void load_settings(void) {
     if (!home || snprintf(settings_path, sizeof settings_path, "%s/.ematewmrc", home) >=
                      (int)sizeof settings_path) {
         settings_path[0] = 0;
+        load_xresources();
         return;
     }
     FILE *f = fopen(settings_path, "r");
-    if (!f)
+    if (!f) {
+        load_xresources();
         return;
+    }
     for (int i = 0; i < OPTIONS; i++) {
         int v;
         if (fscanf(f, "%d", &v) != 1)
@@ -78,6 +135,9 @@ static void load_settings(void) {
     unsigned long rgb;
     if (fscanf(f,"%lx",&rgb)==1 && rgb<=0xffffff) palette(rgb);
     fclose(f);
+    /* Xresources are the user-facing personalization layer and win over the
+       legacy state file when both specify a value. */
+    load_xresources();
 }
 static void save_settings(void) {
     if (reference)
@@ -132,8 +192,7 @@ static void settings_panel(void) {
     }
     label(15,204,270,"Backlight",0,0);
     button(15,224,60,"White");
-    button(80,224,60,"Green");
-    button(145,224,65,"Indiglo");
+    button(80,224,65,"Indiglo");
     label(15,250,270,"Choose a tint",1,0);
     for(int i=0;i<12;i++) {
         unsigned long colors[]={0xffd0d0,0xffdca0,0xffffa0,0xd0ff90,0xa0ffb0,0x80ffe0,

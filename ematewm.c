@@ -552,11 +552,11 @@ static void click(XButtonEvent e) {
             return;
         }
         if (panel == SETTINGS) {
-            if ((y>=224 && y<243) || (y>=266 && y<280) || (y>=300 && y<312 && x>=15 && x<263)) {
+            if ((y>=224 && y<243 && ((x>=15 && x<75) || (x>=80 && x<145))) || (y>=266 && y<280) || (y>=300 && y<312 && x>=15 && x<263)) {
                 unsigned long colors[]={0xffd0d0,0xffdca0,0xffffa0,0xd0ff90,0xa0ffb0,0x80ffe0,
                                         0x80ffff,0xa0d0ff,0xb0b0ff,0xe0a0ff,0xffa0e0,0xffffff};
                 unsigned long rgb=tint;
-                if(y<243) rgb=x<80?0xffffff:x<145?0xb9d59a:0x70ffe0;
+                if(y<243) rgb=x<80?0xffffff:0x70ffe0;
                 else if(y<280 && x>=15 && x<267) rgb=colors[(x-15)/21];
                 else if(y>=300) {
                     int ch=(x-15)/84, pos=(x-15)%84;

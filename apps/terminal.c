@@ -17,13 +17,25 @@ static Row history[HISTORY];
 static int head, stored, scroll, cols, rows, cw, ch, base, master, show_cursor = 1, alternate;
 #include "minico.h"
 static int anchor = -1, endpos = -1, selecting;
-static char *selection;
+static char *selection, *copied;
 static Atom clipboard, utf8, targets;
 static VTerm *vt;
 static VTermScreen *screen;
 static pid_t shell;
 static char pending[131072];
 static size_t queued;
+static int menu_open, menu_x, menu_y, quitting;
+static char typed[4096], status_text[100];
+static size_t typed_len;
+static const char *term_actions[] = {"Cut", "Copy", "Paste", "Assist", "New terminal", "Scroll to bottom", "Font size", "Manage Assist / MCP..."};
+enum { MENU_W = 178, MENU_ROW = 20, MENU_H = 164 };
+static int64_t now_ms(void) {
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return (int64_t)t.tv_sec*1000 + t.tv_nsec/1000000;
+}
+static void tell(const char *s) { snprintf(status_text,sizeof status_text,"%s",s); }
+#include "assist.h"
 static int push(int n, const VTermScreenCell *cells, void *unused) {
     (void)unused;
     Row *line = &history[head];
@@ -129,22 +141,14 @@ static void draw(void) {
         }
     rect(0, H - BAR, W, BAR, 15);
     rect(0, H - BAR, W, 2, 0);
-    button(5, H - 21, 42, "New");
-    button(51, H - 21, 46, "Copy");
-    button(101, H - 21, 48, "Paste");
-    if (W > 210)
-        button(153, H - 21, 52, "Bottom");
-    char msg[64];
-    if (minico_active && W >= 395) {
-        snprintf(msg, sizeof msg, "Minico %d", ch);
-        button(209, H - 21, 80, msg);
+    char info[96];
+    snprintf(info,sizeof info,"%d x %d   /   %d lines up",cols,rows,scroll);
+    label(8,H-18,W-4,*status_text ? status_text : info,1,0);
+    if (menu_open) {
+        box(menu_x,menu_y,MENU_W,MENU_H,15);
+        for (int i=0;i<8;i++)
+            label(menu_x+9,menu_y+5+i*MENU_ROW,W,term_actions[i],0,0);
     }
-    if (scroll)
-        snprintf(msg, sizeof msg, "%d lines up", scroll);
-    else
-        snprintf(msg, sizeof msg, "%d x %d", cols, rows);
-    if (W > 304)
-        label(W - 10 - textwidth(msg), H - 18, W, msg, 1, 0);
     app_present();
 }
 static int position(int x, int y) {
@@ -157,13 +161,13 @@ static int position(int x, int y) {
             : col >= cols ? cols - 1
                           : col);
 }
-static void copy_selection(void) {
+static int capture_selection(void) {
     if (anchor < 0)
-        return;
+        return 0;
     int i = anchor < endpos ? anchor : endpos, last = anchor > endpos ? anchor : endpos;
     char *p = malloc((size_t)(last - i + 2) * 5);
     if (!p)
-        return;
+        return 0;
     free(selection);
     selection = p;
     for (; i <= last; i++) {
@@ -189,6 +193,14 @@ static void copy_selection(void) {
     }
     *p = 0;
     XSetSelectionOwner(d, XA_PRIMARY, win, CurrentTime);
+    return 1;
+}
+static void copy_selection(void) {
+    if (!capture_selection()) return;
+    char *snapshot = strdup(selection);
+    if (!snapshot) return;
+    free(copied);
+    copied = snapshot;
     XSetSelectionOwner(d, clipboard, win, CurrentTime);
 }
 static void reply(XSelectionRequestEvent r) {
@@ -200,21 +212,22 @@ static void reply(XSelectionRequestEvent r) {
                                      .target = r.target,
                                      .time = r.time,
                                      .property = None};
+    const char *value = r.selection == clipboard ? copied : selection;
     Atom key = r.property ? r.property : r.target;
     if (r.target == targets) {
         Atom types[] = {targets, utf8, XA_STRING};
         XChangeProperty(d, r.requestor, key, XA_ATOM, 32, PropModeReplace, (unsigned char *)types,
                         3);
         e.xselection.property = key;
-    } else if (selection && (r.target == XA_STRING || r.target == utf8)) {
+    } else if (value && (r.target == XA_STRING || r.target == utf8)) {
         XChangeProperty(d, r.requestor, key, r.target, 8, PropModeReplace,
-                        (unsigned char *)selection, strlen(selection));
+                        (unsigned char *)value, strlen(value));
         e.xselection.property = key;
     }
     XSendEvent(d, r.requestor, False, 0, &e);
 }
-static void paste(Atom source) { XConvertSelection(d, source, utf8, clipboard, win, CurrentTime); }
-static void received(Atom key) {
+static void paste(Atom source) { typed_len=0; XConvertSelection(d, source, utf8, clipboard, win, CurrentTime); }
+static void receive_paste(Atom key) {
     unsigned char *p = NULL;
     Atom type;
     int fmt;
@@ -265,6 +278,10 @@ static void keypress(XKeyEvent e) {
         move_scroll(k == XK_Page_Up ? rows : -rows);
         return;
     }
+    if (!mods && len == 1 && buf[0] >= 32 && buf[0] < 127 && typed_len < sizeof typed)
+        typed[typed_len++] = buf[0];
+    else typed_len = 0;
+    status_text[0] = 0;
     scroll = 0;
     anchor = -1;
     static const struct {
@@ -291,40 +308,78 @@ static void keypress(XKeyEvent e) {
         output(buf, len, NULL);
     }
 }
+static void menu_action(int i) {
+    if (i == 0) {
+        VTermPos cursor;
+        vterm_state_get_cursorpos(vterm_obtain_state(vt), &cursor);
+        int first = anchor < endpos ? anchor : endpos;
+        int last = anchor > endpos ? anchor : endpos;
+        int n = last-first+1;
+        if (anchor < 0 || alternate || scroll || tcgetpgrp(master) != shell ||
+            first/cols != cursor.row || last+1 != cursor.row*cols+cursor.col ||
+            (size_t)n > typed_len || queued) {
+            tell("Cut: select typed input ending at the cursor");
+            return;
+        }
+        for (int j=0;j<n;j++)
+            if (cell_at(cursor.row,first%cols+j).chars[0] != (unsigned char)typed[typed_len-n+j]) {
+                tell("Only editable input can be cut"); return;
+            }
+        copy_selection();
+        struct termios term;
+        unsigned char erase = tcgetattr(master,&term)==0 ? term.c_cc[VERASE] : 127;
+        for (int j=0;j<n;j++) output((char *)&erase,1,NULL);
+        typed_len -= n; anchor=-1;
+    } else if (i==1) copy_selection();
+    else if (i==2) { typed_len=0; paste(clipboard); }
+    else if (i==3) {
+        if (anchor>=0) capture_selection();
+        assist_source="terminal";
+        assist(anchor>=0 && selection ? selection : "");
+    } else if (i==4) app_launch("k-terminal",NULL,NULL);
+    else if (i==5) move_scroll(-stored);
+    else if (i==6 && minico_active) {
+        int old=ch;
+        cw=cw==7 ? 4 : cw+1; ch=(int[]){9,10,12,18}[cw-4];
+        base+=(ch-old)/2; size_grid();
+    } else if (i==6) tell("Minico font is unavailable");
+    else if (i==7) app_launch("k-assist-manager",NULL,NULL);
+}
 static int event(XEvent e) {
     if (app_event(&e))
         return 0;
     switch (e.type) {
+    // The WM may briefly report FocusOut while replaying a button through the
+    // managed frame. A context menu is owned by this terminal, so do not erase
+    // it on that transient notification; the next click or key closes it.
+    case FocusOut: break;
     case ConfigureNotify:
+        menu_open=0;
         size_grid();
         break;
     case KeyPress:
-        keypress(e.xkey);
+        if (menu_open) menu_open=0; else keypress(e.xkey);
         break;
     case ButtonPress: {
         int x = e.xbutton.x, y = e.xbutton.y;
-        if (e.xbutton.button == Button4)
+        if (e.xbutton.button == Button3) {
+            menu_x=x+MENU_W>W ? W-MENU_W : x;
+            menu_y=y+MENU_H>H ? H-MENU_H : y;
+            if(menu_x<0) menu_x=0;
+            if(menu_y<0) menu_y=0;
+            selecting=0; menu_open=1;
+        } else if (menu_open) {
+            menu_open=0;
+            if(e.xbutton.button==Button1 && x>=menu_x && x<menu_x+MENU_W &&
+               y>=menu_y+2 && y<menu_y+2+8*MENU_ROW)
+                menu_action((y-menu_y-2)/MENU_ROW);
+        } else if (e.xbutton.button == Button4)
             move_scroll(3);
         else if (e.xbutton.button == Button5)
             move_scroll(-3);
         else if (e.xbutton.button == Button2)
             paste(XA_PRIMARY);
-        else if (y >= H - BAR) {
-            if (x < 49)
-                app_launch("k-terminal", NULL, NULL);
-            else if (x < 99)
-                copy_selection();
-            else if (x < 151)
-                paste(clipboard);
-            else if (minico_active && W >= 395 && x >= 209 && x < 289) {
-                int old = ch;
-                cw = cw == 7 ? 4 : cw + 1;
-                ch = (int[]){9, 10, 12, 18}[cw - 4];
-                base += ch / 2 - old / 2;
-                size_grid();
-            } else
-                move_scroll(-stored);
-        } else {
+        else if (y < H-BAR && e.xbutton.button==Button1) {
             anchor = endpos = position(x, y);
             selecting = 1;
         }
@@ -338,7 +393,7 @@ static int event(XEvent e) {
         if (selecting) {
             selecting = 0;
             if (anchor != endpos)
-                copy_selection();
+                capture_selection();
             else
                 anchor = -1;
         }
@@ -347,7 +402,7 @@ static int event(XEvent e) {
         reply(e.xselectionrequest);
         break;
     case SelectionNotify:
-        received(e.xselection.property);
+        receive_paste(e.xselection.property);
         break;
     }
     return 1;
@@ -398,6 +453,7 @@ int main(void) {
     }
     fcntl(master, F_SETFL, fcntl(master, F_GETFL) | O_NONBLOCK);
     fcntl(master, F_SETFD, FD_CLOEXEC);
+    signal(SIGCHLD, SIG_IGN);
     int dirty = 1;
     for (;;) {
         while (XPending(d)) {

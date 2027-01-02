@@ -8,7 +8,7 @@ if [ -e "$HOME/.xinitrc" ] && ! cmp -s xquartz.xinitrc "$HOME/.xinitrc"; then
     cp -p "$HOME/.xinitrc" "$backup"
     echo "Previous session saved to $backup"
 fi
-for app in k-packages k-cards k-card-install k-background k-terminal k-notes k-files k-clock greenbox ematewm; do
+for app in k-assist-manager k-packages k-cards k-card-install k-background k-terminal k-notes k-files k-clock greenbox ematewm; do
     install -m 755 "$app" "$HOME/.local/bin/$app.new"
     mv "$HOME/.local/bin/$app.new" "$HOME/.local/bin/$app"
 done
